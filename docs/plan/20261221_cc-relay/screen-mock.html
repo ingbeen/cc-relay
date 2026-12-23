@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cc-relay — 작업 화면 시안</title>
+<style>
+:root{
+  --page:#0e0f11; --card:#16171a; --ink:#e7e7e9; --muted:#9b9ca1; --line:#2a2b30;
+  --vs-bg:#1f1f1f; --vs-side:#181818; --vs-border:#2b2b2b; --vs-text:#cccccc; --vs-dim:#8b8b8b;
+  --vs-accent:#0078d4; --vs-widget:#252526; --vs-widget-line:#454545;
+  --ok:#3fb950; --warn:#d29922; --bad:#f85149; --idle:#8b949e;
+  --claude:#d97757; --note:#f2c94c;
+  --ui:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI",sans-serif;
+  --mono:"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--page);color:var(--ink);font-family:var(--ui)}
+.page{max-width:2100px;margin:0 auto;padding:22px 28px 64px}
+header h1{font-size:22px;margin:0 0 6px;font-weight:650;letter-spacing:-.01em}
+header p{margin:0;color:var(--muted);font-size:13.5px;line-height:1.65}
+.readme{display:flex;gap:22px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:var(--muted)}
+.readme span{display:inline-flex;align-items:center;gap:7px}
+.sw-note{display:inline-block;width:22px;height:12px;border:1.5px dashed var(--note);border-radius:3px}
+.sw-co{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:var(--note);color:#1a1a1a;font-size:11px;font-weight:700;font-style:normal}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 14px}
+.tab{background:var(--card);border:1px solid var(--line);color:var(--muted);padding:7px 12px;border-radius:999px;font:13px var(--ui);cursor:pointer}
+.tab b{color:var(--ink);font-weight:650;margin-right:6px}
+.tab:hover{border-color:#3a3c44}
+.tab[aria-selected="true"]{background:#24303f;border-color:#3d6a99;color:var(--ink)}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 400px;gap:20px;align-items:start}
+@media (max-width:1250px){.layout{grid-template-columns:1fr}}
+.stage{position:relative;width:100%;border-radius:12px;overflow:hidden;background:#000;box-shadow:0 10px 40px rgba(0,0,0,.45)}
+.canvas{position:absolute;left:0;top:0;width:1680px;height:940px;transform-origin:0 0;font-family:var(--ui)}
+
+.info{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;position:sticky;top:16px}
+.info .no{font-size:12px;color:var(--muted)}
+.info h2{font-size:18px;margin:4px 0 12px;font-weight:650;line-height:1.35}
+.info h3{font-size:12px;color:var(--muted);margin:14px 0 5px;font-weight:600}
+.info p{margin:0;font-size:13.5px;line-height:1.7}
+.info ul{list-style:none;margin:0;padding:0;font-size:13px;line-height:1.55}
+.info li{display:flex;gap:8px;align-items:flex-start;margin:5px 0}
+.info li .sw-co{flex:none;margin-top:1px}
+.basis{margin-top:14px;padding:10px 12px;border-radius:8px;background:#1d1f24;border:1px solid var(--line);font-size:12.5px;color:#c9cbd1;line-height:1.6}
+.basis b{color:var(--ink);font-weight:600}
+.navbtns{display:flex;gap:8px;margin-top:16px}
+.navbtns button{flex:1;background:#22252c;border:1px solid #33363f;color:var(--ink);padding:8px;border-radius:8px;font:13px var(--ui);cursor:pointer}
+.navbtns button:hover{background:#2a2e37}
+.icon-legend{margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:12.5px;color:#c9cbd1}
+.icon-legend span{display:flex;align-items:center;gap:7px}
+
+.win{position:absolute;inset:0;background:var(--vs-bg);color:var(--vs-text);border-radius:10px;overflow:hidden;border:1px solid #3a3a3a;display:grid;grid-template-rows:34px 1fr 24px;font-size:13px}
+.titlebar{background:var(--vs-side);border-bottom:1px solid var(--vs-border);display:flex;align-items:center;padding:0 12px;gap:14px}
+.lights{display:flex;gap:7px}.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.tsearch{margin:0 auto;width:420px;height:22px;border:1px solid #3c3c3c;border-radius:6px;background:#202020;color:var(--vs-dim);font-size:12px;display:grid;place-items:center}
+.body{display:grid;grid-template-columns:48px 300px minmax(0,1fr);min-height:0}
+.activity{background:var(--vs-side);border-right:1px solid var(--vs-border);display:flex;flex-direction:column;align-items:center;padding-top:10px;gap:18px}
+.activity i{width:22px;height:22px;border:2px solid #858585;border-radius:5px;opacity:.85}
+.activity i:first-child{border-color:#e7e7e7;opacity:1}
+.activity i:nth-child(2){border-radius:50%}
+.sidebar{background:var(--vs-side);border-right:1px solid var(--vs-border);overflow:hidden;display:flex;flex-direction:column;min-height:0}
+.side-title{height:30px;display:flex;align-items:center;padding:0 16px;font-size:11px;letter-spacing:.06em;color:#bbb}
+.sec{height:24px;display:flex;align-items:center;padding:0 8px;font-size:11px;font-weight:700;letter-spacing:.04em;color:#ccc;border-top:1px solid var(--vs-border);gap:4px}
+.sec .chev{width:14px;color:#aaa;font-weight:400}
+.tree{list-style:none;margin:0;padding:0 0 4px}
+.tree li{height:22px;display:flex;align-items:center;padding-left:20px;color:#cccccc;gap:6px;white-space:nowrap}
+.tree li .c{color:#9a9a9a;width:10px}
+.tree li.open{color:#fff}
+.tree li.sub{padding-left:36px}
+.tree li.file{padding-left:52px;color:#c8c8c8}
+.tree li.file.on{background:#37373d}
+.ai{width:10px;height:10px;border-radius:50%;display:inline-block;flex:none}
+.ai.active{background:var(--ok)}
+.ai.idle{border:1.6px solid var(--idle)}
+.ai.cool{border:1.6px solid var(--warn);background:conic-gradient(var(--warn) 0 50%,transparent 50% 100%)}
+.ai.hold{border:1.6px dashed #6e7681}
+.ai.relogin{border-radius:0;background:var(--bad);clip-path:polygon(50% 0,100% 100%,0 100%);width:11px;height:10px}
+
+.main{display:grid;grid-template-rows:minmax(0,1fr) 150px;min-width:0;min-height:0}
+.editors{display:grid;grid-template-columns:540px minmax(0,1fr);min-height:0}
+.group{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--vs-border)}
+.tabbar{height:34px;background:var(--vs-side);display:flex;align-items:stretch;border-bottom:1px solid var(--vs-border)}
+.etab{display:flex;align-items:center;gap:8px;padding:0 14px;font-size:12.5px;color:#9d9d9d;border-right:1px solid var(--vs-border)}
+.etab.on{background:var(--vs-bg);color:#fff;border-top:1px solid var(--vs-accent)}
+.etab .x{color:#888;font-size:12px}
+.crumbs{height:22px;display:flex;align-items:center;padding:0 14px;font-size:11.5px;color:#9a9a9a}
+.code{font-family:var(--mono);font-size:12px;line-height:19px;padding:4px 0;overflow:hidden;flex:1}
+.code div{display:flex;white-space:pre}
+.code .ln{width:46px;text-align:right;padding-right:14px;color:#6e7681;flex:none}
+.mh{color:#569cd6;font-weight:700}.mk{color:#d7ba7d}.mt{color:#d4d4d4}.mc{color:#ce9178}
+
+.claude{background:#1f1f1f}
+.chead{height:34px;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--vs-border);font-size:12.5px;color:#d8d8d8}
+.chead .spark{width:14px;height:14px;border-radius:50%;background:var(--claude)}
+.chead .sess{color:#e6e6e6;font-weight:600}
+.chead .hico{margin-left:auto;color:#8a8a8a}
+.transcript{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:10px 22px 6px;gap:9px}
+.msg.user{align-self:flex-end;max-width:78%;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.msg.user .bubble{background:#2f3136;border:1px solid #3a3d44;border-radius:12px;padding:8px 12px;font-size:13px;line-height:1.5;color:#eaeaea}
+.msg.user .by{font-size:11px;color:#9ba3af}
+.msg.user.plugin .bubble{background:#1c2a3a;border-color:#2c4a6b}
+.msg.user.plugin .frame{font-size:10.5px;color:#79a8d8}
+.msg.claude{display:flex;gap:10px;font-size:13px;line-height:1.6;color:#e2e2e2;max-width:94%}
+.msg.claude .dot{width:8px;height:8px;border-radius:50%;background:var(--claude);margin-top:7px;flex:none}
+.msg.claude code{font-family:var(--mono);font-size:12px;background:#2a2a2a;padding:1px 4px;border-radius:3px}
+.tool{display:flex;align-items:center;gap:10px;font-size:12px;color:#b8b8b8;padding:5px 10px;border:1px solid #2e2e2e;border-radius:7px;background:#232323;max-width:94%}
+.tool .tn{font-weight:600;color:#dcdcdc;min-width:38px}
+.tool .ta{font-family:var(--mono);color:#a8a8a8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tool .tr{margin-left:auto;color:var(--ok);white-space:nowrap}
+.tool .tr.run{color:#b0b0b0}
+.log{font-size:12px;color:#8f8f8f;padding-left:2px}
+.log b{color:#a9a9a9;font-weight:600}
+.err{font-size:12.5px;color:#ff9b93;background:rgba(248,81,73,.09);border:1px solid rgba(248,81,73,.3);border-radius:7px;padding:7px 10px}
+.divider{display:flex;align-items:center;gap:10px;color:#9a9a9a;font-size:11.5px;margin:4px 0}
+.divider:before,.divider:after{content:"";flex:1;height:1px;background:#3a3a3a}
+.anno{align-self:stretch;border:1.5px dashed var(--note);border-radius:8px;color:#f5dc8a;font-size:12px;padding:6px 10px;background:rgba(242,201,76,.06);line-height:1.5}
+.anno:before{content:"설명 · ";font-weight:700}
+.qcard{border:1px solid #3d4250;border-radius:10px;background:#23262d;padding:10px 12px;max-width:88%;font-size:13px}
+.qcard .qt{color:#eaeaea;margin-bottom:8px;line-height:1.5}
+.qcard .op{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #393d47;border-radius:7px;margin-top:5px;color:#d6d6d6;font-size:12.5px}
+.qcard .op i{width:12px;height:12px;border-radius:50%;border:1.5px solid #8b949e;flex:none}
+.qcard .op.rec{border-color:#3d6a99;background:#1d2a3a}
+.promptwrap{padding:8px 18px 14px}
+.modstack{display:none;margin-bottom:8px;border:1px solid #3b3f48;border-radius:8px;background:#22252b;padding:5px 10px 7px}
+.modstack.on{display:block}
+.modstack .fr{font-size:10.5px;color:#8f98a6;margin-bottom:3px}
+.modstack .ln{display:flex;align-items:center;gap:7px;font-size:12.5px;color:#e3b341}
+.modstack .ln svg{flex:none}
+.pbox{border:1px solid #3c3c3c;border-radius:10px;background:#252526;padding:9px 12px 8px}
+.pbox .ph{color:#7d7d7d;font-size:13px;height:22px}
+.pbox .row{display:flex;align-items:center;gap:7px;margin-top:6px}
+.chip{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid #444;color:#bdbdbd;background:#2c2c2c}
+.chip.rc{border-color:#2f5e8c;color:#8cc4ff;background:#1b2a3a}
+.ctx{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:11.5px;color:#bdbdbd}
+.ring{width:14px;height:14px;border-radius:50%;background:conic-gradient(#d9d9d9 calc(var(--v)*1%),#4a4a4a 0);-webkit-mask:radial-gradient(circle 4px,transparent 98%,#000 100%);mask:radial-gradient(circle 4px,transparent 98%,#000 100%)}
+.mode{font-size:11.5px;color:#bdbdbd;border:1px solid #444;border-radius:999px;padding:2px 8px}
+.send{width:22px;height:22px;border-radius:50%;background:var(--claude);display:grid;place-items:center;color:#1a1a1a;font-weight:800;font-size:12px}
+
+.bpanel{border-top:1px solid var(--vs-border);background:var(--vs-bg);display:flex;flex-direction:column}
+.btabs{height:32px;display:flex;align-items:center;gap:22px;padding:0 16px;font-size:11px;letter-spacing:.04em;color:#9a9a9a}
+.btabs .on{color:#e7e7e7;border-bottom:1px solid #e7e7e7;padding-bottom:6px;margin-top:6px}
+.term{font-family:var(--mono);font-size:12px;padding:4px 16px;color:#cfcfcf;line-height:19px}
+.term .g{color:#3fb950}.term .bl{color:#58a6ff}
+
+.statusbar{background:var(--vs-side);border-top:1px solid var(--vs-border);display:flex;align-items:center;font-size:12px;color:#c5c5c5;position:relative}
+.sbl,.sbr{display:flex;align-items:center;height:100%}
+.sbr{margin-left:auto}
+.si{display:flex;align-items:center;gap:6px;padding:0 9px;height:100%;white-space:nowrap}
+.si.remote{background:#16825d;color:#fff;padding:0 11px}
+.si.relay{color:#e6e6e6}
+.si.relay.warn{background:#7a5a00;color:#fff}
+.si.relay.bad{background:#b22a20;color:#fff}
+.si .pi{width:12px;height:12px;border-radius:50%;border:1.6px solid currentColor;position:relative;flex:none}
+.si .pi:after{content:"";position:absolute;left:3px;top:2px;width:3px;height:3px;border-radius:50%;background:currentColor}
+
+.ov{position:absolute;display:none;z-index:20}
+.ov.on{display:block}
+.tooltip{right:150px;bottom:30px;width:600px;background:var(--vs-widget);border:1px solid var(--vs-widget-line);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.5);padding:10px 12px;font-size:12.5px;color:#d4d4d4}
+.tooltip h4{margin:0 0 4px;font-size:12.5px;font-weight:650;color:#eaeaea}
+.tooltip .alert{margin:4px 0 8px;padding:5px 8px;border-radius:4px;font-size:12px}
+.tooltip .alert.bad{background:rgba(248,81,73,.12);color:#ff7b72}
+.tooltip .alert.warn{background:rgba(210,153,34,.14);color:#e3b341}
+.tooltip table{width:100%;border-collapse:collapse;font-size:12px}
+.tooltip th{text-align:left;color:#a0a0a0;font-weight:500;border-bottom:1px solid #3c3c3c;padding:3px 6px}
+.tooltip td{padding:4px 6px;border-bottom:1px solid #2f2f2f;white-space:nowrap}
+.tooltip td .ai{margin-right:6px;vertical-align:-1px}
+.tooltip .foot{margin-top:8px;color:#9a9a9a;font-size:11.5px}
+.toast{right:14px;bottom:34px;width:440px;background:var(--vs-widget);border:1px solid var(--vs-widget-line);border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.55)}
+.toast .tb{display:flex;gap:10px;padding:12px 12px 6px;font-size:12.5px;line-height:1.55;color:#dcdcdc}
+.toast .tb .ic{flex:none;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;color:#1a1a1a;margin-top:1px;background:#cca700}
+.toast .tf{display:flex;align-items:center;gap:8px;padding:6px 12px 10px}
+.toast .src{font-size:11.5px;color:#8f8f8f;margin-right:auto}
+.toast .btn{font-size:12px;padding:4px 10px;border-radius:3px;background:#0e639c;color:#fff}
+.toast .btn.sec{background:#3a3d41}
+.macnotif{right:16px;top:44px;width:360px;background:rgba(48,48,52,.96);border:1px solid #4a4a50;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.55);padding:11px 13px;gap:11px;color:#f0f0f0}
+.macnotif.on{display:flex}
+.macnotif .app{width:34px;height:34px;border-radius:8px;background:linear-gradient(135deg,#e08a63,#c4613c);flex:none}
+.macnotif .t1{font-size:12.5px;font-weight:650}
+.macnotif .t2{font-size:12px;color:#d8d8d8;margin-top:1px}
+.macnotif .t3{font-size:12px;color:#c4c4c4;margin-top:2px;line-height:1.45}
+.macnotif .when{margin-left:auto;font-size:11px;color:#a8a8a8;align-self:flex-start;white-space:nowrap}
+.quick{left:50%;top:40px;transform:translateX(-50%);width:680px;background:var(--vs-widget);border:1px solid var(--vs-widget-line);border-radius:7px;box-shadow:0 10px 30px rgba(0,0,0,.55);padding:8px}
+.quick .qin{border:1px solid #007fd4;background:#313131;border-radius:3px;padding:5px 8px;font-size:13px;color:#8f8f8f;margin-bottom:6px}
+.quick .qi{display:flex;align-items:center;gap:9px;padding:5px 8px;border-radius:4px;font-size:12.5px;color:#d6d6d6;white-space:nowrap}
+.quick .qi.on{background:#04395e;color:#fff}
+.quick .qi .nm{min-width:40px;font-weight:600}
+.quick .qi .pl{font-size:10.5px;color:#a9a9a9;border:1px solid #555;border-radius:3px;padding:0 4px;line-height:15px}
+.quick .qi .ds{color:#a8a8a8;font-size:12px}
+.quick .qi .qst{margin-left:auto;color:#a8a8a8;font-size:12px}
+.quick .qi .qst.bad{color:#ff7b72}
+.quick .qsep{display:flex;align-items:center;gap:8px;color:#8f8f8f;font-size:11px;margin:6px 8px 2px}
+.quick .qsep:after{content:"";flex:1;height:1px;background:#454545}
+.quick .qnext{margin:8px 4px 2px;border:1.5px dashed var(--note);border-radius:6px;padding:6px 9px;color:#f5dc8a;font-size:12px;line-height:1.55}
+.quick .qnext b{font-weight:700}
+
+.co{position:absolute;z-index:40;width:24px;height:24px;border-radius:50%;background:var(--note);color:#1a1a1a;font:800 12.5px var(--ui);display:none;place-items:center;box-shadow:0 0 0 4px rgba(242,201,76,.22),0 2px 6px rgba(0,0,0,.6)}
+.co.show{display:grid}
+.co.dim{opacity:.3;box-shadow:none}
+.hl{outline:2px dashed var(--note)!important;outline-offset:2px}
+
+section{margin-top:34px}
+section h2{font-size:17px;margin:0 0 12px;font-weight:650}
+.flow{display:grid;gap:14px}
+.lane{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.lane .ln{font-size:13px;font-weight:650;margin-bottom:10px;color:#dfe2e8}
+.steps{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap}
+.st{background:#1f2228;border:1px solid #333743;border-radius:9px;padding:8px 11px;font-size:12.5px;line-height:1.45;min-width:130px;max-width:240px}
+.st small{display:block;color:var(--muted);font-size:11.5px;margin-top:2px}
+.st.q{border-style:dashed;border-color:#5a5f6e}
+.st.ok{border-color:#2f6b3d;background:#1a2a1f}
+.st.stop{border-color:#7a5a00;background:#2a2412}
+.ar{align-self:center;color:#8b8f99;font-size:12px;white-space:nowrap}
+.branch{margin-top:9px;font-size:12.5px;color:#c4c7ce;padding-left:4px}
+.branch b{color:#e3b341;font-weight:600}
+table.parts{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13px}
+table.parts th,table.parts td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.55}
+table.parts th{color:var(--muted);font-weight:600;font-size:12px;background:#1a1b1f}
+table.parts tr:last-child td{border-bottom:0}
+.caveats{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 18px 12px 34px;font-size:13px;line-height:1.75;color:#d0d3d9}
+.caveats li{margin:2px 0}
+.caveats code{font-family:var(--mono);font-size:12px}
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>cc-relay — 작업 화면 시안</h1>
+    <p>사용자 화면의 왼쪽 모니터(VS Code) 배치를 본떴습니다. 다른 모니터에는 새 창을 띄우지 않습니다. 폴더 · 계정 이름 · 수치 · 시각은 예시이고, 구현 전 시안입니다(지시서 2 · 3 절이 기준).</p>
+    <div class="readme">
+      <span><i class="sw-co">1</i> 번호 — 이 장면에서 바뀌는 구성 요소(흐린 번호는 그대로인 것)</span>
+      <span><i class="sw-note"></i> 노란 점선 — 설명(실제 화면에는 없음)</span>
+      <span>← → 키로 장면을 넘깁니다</span>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs" role="tablist"></nav>
+
+  <div class="layout">
+    <div class="stage" id="stage">
+      <div class="canvas" id="canvas">
+        <div class="win">
+          <div class="titlebar"><span class="lights"><i></i><i></i><i></i></span><div class="tsearch">Workspace</div></div>
+          <div class="body">
+            <div class="activity"><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="sidebar">
+              <div class="side-title">EXPLORER</div>
+              <div class="sec"><span class="chev">▾</span>WORKSPACE</div>
+              <ul class="tree" id="folders"></ul>
+              <div class="sec" style="margin-top:auto"><span class="chev">›</span>OUTLINE</div>
+              <div class="sec"><span class="chev">›</span>TIMELINE</div>
+            </div>
+            <div class="main">
+              <div class="editors">
+                <div class="group">
+                  <div class="tabbar"><div class="etab">지시서.md</div><div class="etab on">계획서.md <span class="x">×</span></div></div>
+                  <div class="crumbs">cc-relay › docs › plan › 20261221_cc-relay › 계획서.md</div>
+                  <div class="code" id="code"></div>
+                </div>
+                <div class="group claude">
+                  <div class="tabbar"><div class="etab on"><span style="width:10px;height:10px;border-radius:50%;background:var(--claude);display:inline-block"></span>Claude Code <span class="x">×</span></div><div class="etab"><span style="width:10px;height:10px;border-radius:50%;background:#6b6b6b;display:inline-block"></span>Claude Code</div></div>
+                  <div class="chead"><span class="spark"></span><span class="sess" id="sessTitle"></span><span class="hico">⋯</span></div>
+                  <div class="transcript" id="transcript"></div>
+                  <div class="promptwrap" id="promptWrap">
+                    <div class="modstack" id="modStack">
+                      <div class="fr">From the cc-relay plugin</div>
+                      <div class="ln"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 15 14.2H1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 6.2v4M8 11.9v.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span id="modText"></span></div>
+                    </div>
+                    <div class="pbox">
+                      <div class="ph">Ask Claude</div>
+                      <div class="row">
+                        <span class="chip">+</span><span class="chip rc">Remote Control</span><span class="chip">Opus 5.5 Extra high</span><span class="chip">계획서.md</span>
+                        <span class="ctx"><span class="ring" id="ctxRing" style="--v:23"></span><span id="ctxText">23%</span></span>
+                        <span class="mode">Auto</span><span class="send">↑</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="bpanel">
+                <div class="btabs"><span>PROBLEMS</span><span>DEBUG CONSOLE</span><span>OUTPUT</span><span class="on">TERMINAL</span><span>PORTS</span></div>
+                <div class="term"><div><span class="g">→</span> <span class="bl">~/Workspace/cc-relay</span> git:(main) npm test</div><div style="color:#9a9a9a">Tests  41 passed (41)</div><div><span class="g">→</span> <span class="bl">~/Workspace/cc-relay</span> git:(main) </div></div>
+              </div>
+            </div>
+          </div>
+          <div class="statusbar">
+            <div class="sbl"><span class="si remote">›‹</span><span class="si">cc-relay</span><span class="si">main*</span><span class="si">Git Graph</span><span class="si">TypeScript</span></div>
+            <div class="sbr"><span class="si">Sign in</span><span class="si relay" id="statusItem"><span class="pi"></span><span id="statusText"></span></span><span class="si">Claude Code</span></div>
+          </div>
+        </div>
+
+        <div class="ov tooltip" id="tooltip"></div>
+        <div class="ov toast" id="toast"></div>
+        <div class="ov macnotif" id="macNotif"></div>
+        <div class="ov quick" id="quick"></div>
+
+        <div class="co" data-co="1">1</div>
+        <div class="co" data-co="2">2</div>
+        <div class="co" data-co="3">3</div>
+        <div class="co" data-co="4">4</div>
+        <div class="co" data-co="5">5</div>
+      </div>
+    </div>
+
+    <aside class="info" aria-live="polite">
+      <div class="no" id="iNo"></div>
+      <h2 id="iTitle"></h2>
+      <h3>무슨 일이 일어나나</h3>
+      <p id="iWhat"></p>
+      <h3>사용자가 할 일</h3>
+      <p id="iUser"></p>
+      <h3>보이는 곳</h3>
+      <ul id="iWhere"></ul>
+      <div class="basis" id="iBasis"></div>
+      <div class="icon-legend">
+        <span><i class="ai active"></i>사용 중</span>
+        <span><i class="ai idle"></i>대기 — 바꿀 수 있음</span>
+        <span><i class="ai cool"></i>임계 — 리셋 대기</span>
+        <span><i class="ai hold"></i>보류 — 순환에서 뺌</span>
+        <span><i class="ai relogin"></i>재로그인 필요</span>
+      </div>
+      <div class="navbtns"><button id="prev">← 이전</button><button id="next">다음 →</button></div>
+    </aside>
+  </div>
+
+  <section>
+    <h2>흐름 한눈에</h2>
+    <div class="flow">
+      <div class="lane">
+        <div class="ln">계정 교체 — 세션 도중</div>
+        <div class="steps">
+          <div class="st">응답마다 사용량 읽기<small>mod · Claude Code 가 주는 공식 값</small></div><span class="ar">→</span>
+          <div class="st q">5시간 ≥ 95%<br>또는 주간 ≥ 95%</div><span class="ar">예 →</span>
+          <div class="st">바꿀 계정 고르기<small>사용자가 정한 순서 · 같은 순서면 남은 한도 큰 쪽 · 보류 제외 · 직전 재조회</small></div><span class="ar">있음 →</span>
+          <div class="st ok">잠금 잡고 교체<small>모든 창 · 탭의 세션이 그대로 이어짐 — 장면 2</small></div><span class="ar">→</span>
+          <div class="st">끊긴 턴이면 «계속» 전송<small>그 탭만 — 장면 3</small></div>
+        </div>
+        <div class="branch"><b>바꿀 계정 없음</b> → macOS 알림 · 가장 이른 리셋 시각, 지금 계정으로 계속(100% 에서 멈춤) — 장면 7</div>
+      </div>
+      <div class="lane">
+        <div class="ln">맥락 이어가기 — 같은 탭, 탭마다 따로</div>
+        <div class="steps">
+          <div class="st">응답마다 맥락 % 읽기<small>mod</small></div><span class="ar">≥ 40% →</span>
+          <div class="st">Claude 에게 맥락 % 알림<small>단계가 끝나면 인계 — 장면 4</small></div><span class="ar">단계 끝 · ≥ 50% →</span>
+          <div class="st">Claude 가 인계서 갱신</div><span class="ar">→</span>
+          <div class="st q">사용자에게<br>물을 것이 없나</div><span class="ar">예 · 표지 →</span>
+          <div class="st ok">/clear → 공통 프롬프트 자동 전송<small>입력 중이어도 진행 — 장면 5</small></div>
+        </div>
+        <div class="branch"><b>물을 것이 있음</b> → 표지 없이 질문 · 기존 질문 알림 · 답한 뒤 다시 — 장면 6</div>
+      </div>
+      <div class="lane">
+        <div class="ln">안전장치 — Claude Code 가 바뀌었을 때</div>
+        <div class="steps">
+          <div class="st">시작 · 버전 바뀜<small>Claude Code · 확장</small></div><span class="ar">→</span>
+          <div class="st q">키체인 · 잠금 · 계정 정보<br>형식이 예상과 같나</div><span class="ar">다름 →</span>
+          <div class="st stop">자동 교체만 멈춤<small>표시 · 이어가기는 계속 — 장면 9</small></div><span class="ar">→</span>
+          <div class="st">손으로 /login (지금 방식)<small>고친 뒤 «다시 점검»</small></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>구성 요소</h2>
+    <table class="parts">
+      <tr><th style="width:56px">번호</th><th>무엇</th><th>누가 그리나</th><th>자리</th></tr>
+      <tr><td><i class="sw-co">1</i></td><td>상태 표시줄 칸 — 지금 계정 · 5시간 · 주간. 올리면 모든 계정 표, 누르면 계정 메뉴. 바탕색으로 멈춤(노랑) · 모두 소진(빨강)</td><td>VS Code 확장 cc-relay</td><td>오른쪽 아래, Claude Code 칸 옆 — 모든 VS Code 창에 같은 내용</td></tr>
+      <tr><td><i class="sw-co">2</i></td><td>Claude 패널 안 — 입력창 위 상태줄, 대화 안 기록 줄, 자동으로 보내는 프롬프트</td><td>Claude Code mod(cc-relay 플러그인)</td><td>Claude 패널 — 탭마다 따로</td></tr>
+      <tr><td><i class="sw-co">3</i></td><td>VS Code 알림 — 자동 교체 멈춤 · 재로그인 필요</td><td>VS Code 확장(대표 창 하나만)</td><td>창 오른쪽 아래</td></tr>
+      <tr><td><i class="sw-co">4</i></td><td>macOS 알림 — 바꿀 계정 없음, 질문 대기</td><td>확장(terminal-notifier) · 기존 질문 알림 훅</td><td>화면 오른쪽 위</td></tr>
+      <tr><td><i class="sw-co">5</i></td><td>계정 메뉴 — 계정 고르기 → 교체 · 보류/재개 · 임계 · 순서 · 다시 로그인 · 삭제, 아래쪽에 계정 추가 · 새로고침 · 설정</td><td>VS Code 기본 빠른 선택 창</td><td>창 위쪽 가운데 — 칸을 누르거나 명령 팔레트</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>실물과 다를 수 있는 것</h2>
+    <ul class="caveats">
+      <li>Claude 패널 안의 mod 표시(«From the cc-relay plugin» 틀 · 입력창 위 상태줄 · 대화 안 기록 줄)는 Claude Code 문서의 서술대로 그렸습니다. 실제 모양은 구현 때 확인합니다.</li>
+      <li>상태 표시줄 칸에 마우스를 올렸을 때의 표 모양은 확인 전입니다. 안 되면 계정마다 한 줄씩 적습니다.</li>
+      <li>맥락 % 고리는 Claude 확장이 원래 보여 주는 것을 흉내 냈습니다. 실제 표시는 확장 설정(<code>contextUsageThreshold</code>)을 따릅니다.</li>
+      <li>장면 2 · 3 의 «세션 그대로», 장면 5 의 자동 /clear · 전송은 PoC(P1 · P3)로 먼저 확인할 부분입니다.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+const W = 1680, H = 940;
+const FOLDERS = [["cc-relay",true],["portfolio"],["quant"],["quant-data"],["tools"],["verify-lab"],["work-a"],["work-b"],["work-c"]];
+const PLAN = [
+  ['<span class="mh">## 8. 구현 단계</span>'],
+  [''],
+  ['<span class="mt">1. PoC — P1 키체인 교체 반영 · P3 /clear 자동 전송</span>'],
+  ['<span class="mt">2. 엔진 — 키체인 · 잠금 · 교체 순서</span>'],
+  ['<span class="mt">3. 엔진 — 사용량 조회 · 쉬는 계정 10분</span>'],
+  ['<span class="mt">4. VS Code 확장 — 상태 표시줄 칸 · 계정 메뉴</span>'],
+  ['<span class="mt">5. mod — 맥락 % · 넘김 표지 · /clear · 전송</span>'],
+  ['<span class="mt">6. 안전장치 — 형식 점검 · «점검 전»</span>'],
+  [''],
+  ['<span class="mh">### 8-2 검증</span>'],
+  [''],
+  ['<span class="mk">| 단계 | 확인 | 결과 |</span>'],
+  ['<span class="mk">|---|---|---|</span>'],
+  ['<span class="mt">| 1 | 진행 중 턴이 끊기지 않음 | </span><span class="mc">통과</span><span class="mt"> |</span>'],
+  ['<span class="mt">| 2 | 잠금을 지키며 교체 | </span><span class="mc">통과</span><span class="mt"> |</span>'],
+  ['<span class="mt">| 3 | 웹 사용분이 반영됨 | </span><span class="mc">진행 중</span><span class="mt"> |</span>'],
+  ['<span class="mt">| 4 | 올리면 전체 표 | </span><span class="mt">— |</span>'],
+  ['<span class="mt">| 5 | 표지 없으면 /clear 안 함 | </span><span class="mt">— |</span>'],
+  ['<span class="mt">| 6 | 형식이 다르면 멈춤 | </span><span class="mt">— |</span>']
+];
+
+const A = (n,p,s,f,w,r5,rw) => ({n,p,s,f,w,r5,rw});
+const RW_FULL = {'12-26':'12-26 (토) 09:00','12-24':'12-24 (목) 21:00','12-27':'12-27 (일) 10:00'};
+const STATE_KO = {active:'사용 중',idle:'대기',cool:'임계 — 리셋 대기',hold:'보류',relogin:'재로그인 필요'};
+const BASE = [
+  A('main','Max','active','42%','18%','14:30','12-26'),
+  A('sub','Max','idle','3%','61%','16:10','12-24'),
+  A('pro1','Pro','idle','0%','12%','—','12-27'),
+  A('pro2','Pro','hold','—','—','','')
+];
+const SUBTITLE = 'cc-relay 구현 — 계획서 8 구현 단계';
+const T = {
+  u:(text,by)=>({t:'user',text,by}), c:(text)=>({t:'claude',text}),
+  tool:(n,a,r,run)=>({t:'tool',n,a,r,run}), log:(text)=>({t:'log',text}),
+  err:(text)=>({t:'err',text}), div:(text)=>({t:'div',text}),
+  anno:(text)=>({t:'anno',text}), q:(text,ops)=>({t:'q',text,ops})
+};
+const PLUGIN = 'From the cc-relay plugin';
+const WORKING = [
+  T.u('docs/plan/20261221_cc-relay/인계서.md 를 읽고 다음 단계를 진행하자'),
+  T.c('인계서를 읽었습니다. 다음은 2단계 — 키체인 모듈입니다. 시험부터 돌립니다.'),
+  T.tool('Bash','npm test -- keychain','✓ 12 통과'),
+  T.tool('Edit','src/engine/keychain.ts','+48 −6'),
+  T.c('비밀값을 <code>security -i</code> 표준입력으로 넘기도록 바꿨습니다. 이어서 잠금 모듈 시험을 씁니다.'),
+  T.tool('Write','src/engine/locks.test.ts','작성 중…',true)
+];
+
+const SCENES = [
+ { key:'normal', label:'평상시', title:'평상시 — 작업만 보입니다',
+   what:'Claude 가 작업 중입니다. cc-relay 는 응답이 끝날 때마다 지금 계정의 사용량과 맥락 % 를 읽고, 쉬는 계정은 10분마다 서버에 물어 갱신합니다. 웹 · 앱에서 쓴 양도 이 조회에 잡힙니다.',
+   user:'없음. 궁금하면 상태 표시줄 칸에 마우스를 올립니다. 그림은 마우스를 올린 모습입니다.',
+   where:[[1,'상태 표시줄 칸 — 지금 계정 · 5시간 · 주간. 올리면 모든 계정 표(이름 · 요금제 · 5시간 · 주간 · 리셋 둘 · 상태)']],
+   basis:'<b>합의</b> R4 칸 하나로 · 결정 5 쉬는 계정 실조회 · R8 10분(조정 가능)',
+   status:{text:'main  42% · 18%'}, accts:BASE, ctx:23, sess:SUBTITLE,
+   transcript:WORKING, tooltip:{}, hl:[1] },
+ { key:'switch', label:'계정 교체', title:'계정 교체 — 세션은 그대로',
+   what:'main 의 5시간 사용량이 95% 를 넘었습니다. 응답이 끝난 순간 mod 가 교체를 요청하고, 확장이 후보를 한 번 더 조회한 뒤 Claude Code 의 잠금을 잡은 채 활성 계정을 순서상 다음인 sub 로 바꿉니다. 알림은 띄우지 않고, 칸과 대화 안 기록 줄로만 보입니다. 이 맥의 모든 VS Code 창 · 탭의 세션이 함께 넘어갑니다.',
+   user:'없음.',
+   where:[[2,'대화 안 기록 줄 — 교체한 자리'],[1,'상태 표시줄 칸 — sub 로 바뀜']],
+   basis:'<b>합의</b> 결정 3 세션 도중 교체 · R7 사용자가 정한 순서 · R3 교체는 알림 없이<br><b>감수한 비용</b> 교체 순간 돌고 있던 세션마다 새 계정에서 맥락을 캐시에 다시 씀',
+   status:{text:'sub  3% · 61%'},
+   accts:[A('main','Max','cool','96%','19%','14:30','12-26'),A('sub','Max','active','3%','61%','16:10','12-24'),BASE[2],BASE[3]],
+   ctx:31, sess:SUBTITLE,
+   transcript:[
+     T.tool('Edit','src/engine/locks.ts','+61'),
+     T.tool('Bash','npm test -- locks','✓ 9 통과'),
+     T.log('<b>cc-relay:</b> 계정 교체 main → sub · 5시간 95.4%'),
+     T.c('잠금 시험 9개가 통과했습니다. 다음은 교체 순서 — 백업 → 쓰기 → 계정 정보 갱신입니다.'),
+     T.tool('Edit','src/engine/switch.ts','작성 중…',true),
+     T.anno('이 요청부터 sub 로 나갑니다. 대화 기록 · 맥락은 그대로이고, 옆 탭의 세션도 함께 sub 로 넘어갑니다.')
+   ], t2:['#transcript .log'], hl:[2,1] },
+ { key:'limit', label:'한도에 걸린 턴', title:'95% 를 건너뛰어 한도에 걸렸을 때',
+   what:'큰 요청 하나가 95% 와 100% 사이를 한 번에 넘어, 턴이 한도 오류로 끊겼습니다. cc-relay 가 계정을 바꾼 뒤 그 탭에만 «계속»을 대신 보내 같은 대화가 이어집니다.',
+   user:'없음.',
+   where:[[2,'대화 안 — 한도 오류 · 교체 기록 · cc-relay 가 보낸 «계속»'],[1,'상태 표시줄 칸 — sub 로 바뀜']],
+   basis:'<b>합의</b> Q8 (가) — 교체 직후 끊긴 턴이면 «계속» 자동 전송',
+   status:{text:'sub  4% · 61%'},
+   accts:[A('main','Max','cool','100%','20%','14:30','12-26'),A('sub','Max','active','4%','61%','16:10','12-24'),BASE[2],BASE[3]],
+   ctx:33, sess:SUBTITLE,
+   transcript:[
+     T.c('교체 순서 시험을 돌립니다.'),
+     T.tool('Bash','npm test -- switch','중단됨'),
+     T.err('API Error · You\'ve hit your session limit · resets 2:30pm'),
+     T.log('<b>cc-relay:</b> main 한도 도달 → sub 로 교체'),
+     T.u('계속',PLUGIN),
+     T.c('이어서 진행합니다. 교체 순서 시험을 다시 돌립니다.'),
+     T.tool('Bash','npm test -- switch','✓ 7 통과')
+   ], t2:['#transcript .err','#transcript .log','#transcript .msg.user.plugin'], hl:[2,1] },
+ { key:'ctx40', label:'맥락 40%', title:'맥락 40% — 미리 알림',
+   what:'맥락이 40% 를 넘었습니다. mod 가 Claude 에게 한 번 알리고(이후 몇 % 마다 다시), 입력창 위에 상태줄을 띄웁니다. Claude 는 지금 단계가 끝나는 자리에서 스스로 인계합니다.',
+   user:'없음.',
+   where:[[2,'Claude 패널 — 입력창 위 cc-relay 상태줄 · Claude 가 받은 알림']],
+   basis:'<b>합의</b> Q7 (나) — 40% 부터 알리고 50% 에서 강제 · Q4 둘 다 조정 가능',
+   status:{text:'main  47% · 19%'}, accts:[A('main','Max','active','47%','19%','14:30','12-26'),BASE[1],BASE[2],BASE[3]],
+   ctx:41, sess:SUBTITLE,
+   transcript:[
+     T.tool('Bash','npm test','✓ 41 통과'),
+     T.c('3단계(사용량 조회)를 마쳤습니다. 4단계는 상태 표시줄 칸입니다.'),
+     T.u('맥락이 40% 를 넘었습니다 — 지금 단계가 끝나면 인계해 주세요. 50% 에서는 자동으로 인계를 요청합니다.',PLUGIN),
+     T.c('알겠습니다. 상태 표시줄 칸 단계를 마치는 대로 인계하겠습니다.'),
+     T.tool('Read','src/extension/statusItem.ts','')
+   ],
+   mod:'cc-relay: 맥락 41% — 단계가 끝나면 인계 · 50% 에서 자동 인계',
+   t2:['#transcript .msg.user.plugin','#modStack'], hl:[2] },
+ { key:'handoff', label:'자동 이어가기', title:'자동 이어가기 — 같은 탭에서 새 대화',
+   what:'맥락이 50% 에 닿아 mod 가 인계를 요청했습니다. Claude 가 인계서를 갱신하고, 사용자에게 물을 것이 없어 넘김 표지를 남깁니다. mod 가 표지를 확인하고 같은 탭에서 /clear 를 돌린 뒤, 인계서 경로가 든 공통 프롬프트를 사용자 이름으로 보냅니다. 입력창에 글이 있어도 기다리지 않습니다. 옆 탭은 영향을 받지 않습니다.',
+   user:'없음. 이전 대화는 세션 기록에 남아 다시 열 수 있습니다.',
+   where:[[2,'대화 — 인계 요청 · 인계서 갱신 · 표지 · /clear · 자동 전송이 차례로']],
+   basis:'<b>합의</b> Q5 같은 탭 /clear · Q6 에이전트가 표지를 남김 · 결정 4 완전 자동 · R6 입력 중이어도 진행',
+   status:{text:'main  52% · 20%'}, accts:[A('main','Max','active','52%','20%','14:30','12-26'),BASE[1],BASE[2],BASE[3]],
+   ctx:4, sess:'새 대화',
+   transcript:[
+     T.u('맥락이 50% 에 닿았습니다 — 전역 「세션 운영」대로 지금 인계해 주세요.',PLUGIN),
+     T.tool('Edit','docs/plan/20261221_cc-relay/인계서.md','+22 −9'),
+     T.c('인계서를 갱신했습니다(남은 일 3 · 정한 것 · 착수 지문). 사용자에게 물을 것이 없어 넘김 표지를 남깁니다.'),
+     T.tool('Write','넘김 표지 (이 세션)','표지'),
+     T.log('<b>cc-relay:</b> 넘김 표지 확인 → /clear'),
+     T.div('/clear · 새 대화'),
+     T.u('docs/plan/20261221_cc-relay/인계서.md 를 읽고 다음 단계를 진행하자','cc-relay 가 사용자 이름으로 보냄'),
+     T.c('인계서를 읽었습니다. 착수 지문이 일치합니다. 다음은 4단계 — 상태 표시줄 칸입니다.')
+   ], t2:['#transcript .log','#transcript .divider'], hl:[2] },
+ { key:'ask', label:'물을 것이 있을 때', title:'물을 것이 있으면 넘기지 않습니다',
+   what:'인계하다가 사용자가 정해야 할 것이 남았습니다. Claude 는 표지를 남기지 않고 묻습니다. mod 는 기다리고, 기존 질문 알림 훅이 macOS 알림을 띄웁니다. 답을 받아 물을 것이 없어지면 그때 «자동 이어가기»처럼 넘어갑니다.',
+   user:'질문에 답합니다.',
+   where:[[2,'Claude 패널 — 질문 카드 · cc-relay 상태줄'],[4,'macOS 알림 — 이미 쓰고 계신 질문 알림 훅']],
+   basis:'<b>합의</b> 결정 4 «물을 것이 없을 때만» · Q6 표지 방식 — 글자로 질문을 판정하지 않음',
+   status:{text:'main  53% · 20%'}, accts:[A('main','Max','active','53%','20%','14:30','12-26'),BASE[1],BASE[2],BASE[3]],
+   ctx:51, sess:SUBTITLE,
+   transcript:[
+     T.u('맥락이 50% 에 닿았습니다 — 전역 「세션 운영」대로 지금 인계해 주세요.',PLUGIN),
+     T.tool('Edit','docs/plan/20261221_cc-relay/인계서.md','+18 −4'),
+     T.c('인계서를 갱신했습니다. 넘기기 전에 정할 것이 하나 있어 묻습니다.'),
+     T.q('상태 표시줄 칸의 계정 이름을 별칭으로 보일까요, 이메일 앞부분으로 보일까요?',[['별칭 (추천)',true],['이메일 앞부분',false]])
+   ],
+   mod:'cc-relay: 맥락 51% — 질문에 답하면 인계합니다',
+   t2:['#transcript .qcard','#modStack'],
+   mac:{t1:'Claude Code',t2:'cc-relay · 질문',t3:'확인이 필요한 질문이 있습니다'},
+   hl:[2,4] },
+ { key:'none', label:'모두 소진', title:'바꿀 계정이 없을 때',
+   what:'모든 계정이 임계를 넘었습니다(보류한 pro2 는 대상이 아님). 자동으로 바꾸지 않고 지금 계정으로 계속 일하다가, 100% 에 닿으면 턴이 멈춥니다. 가장 이른 리셋 시각을 알립니다. 칸에 마우스를 올리면 맨 위에 같은 안내가 보입니다.',
+   user:'기다리거나, 보류한 계정을 재개하거나, 직접 판단합니다.',
+   where:[[4,'macOS 알림 — 가장 이른 리셋'],[1,'상태 표시줄 칸 — 빨간 바탕, 올리면 안내 줄'],[2,'대화 안 기록 줄']],
+   basis:'<b>합의</b> Q8 (가) — 모두 소진이면 알림만 · R3 사람이 알아야 할 일에만 알림',
+   status:{text:'모든 계정 임계 · 14:30 리셋',tone:'bad'},
+   accts:[A('main','Max','active','97%','22%','14:30','12-26'),A('sub','Max','cool','95%','63%','16:10','12-24'),A('pro1','Pro','cool','40%','96%','—','12-27'),BASE[3]],
+   ctx:28, sess:SUBTITLE,
+   transcript:[
+     T.c('사용량 조회 모듈의 응답 형식 점검을 넣었습니다.'),
+     T.tool('Edit','src/engine/usage.ts','+37 −2'),
+     T.log('<b>cc-relay:</b> 바꿀 계정 없음 — 가장 이른 리셋 14:30 (main)'),
+     T.tool('Bash','npm test -- usage','작성 중…',true)
+   ], t2:['#transcript .log'],
+   tooltip:{alert:['bad','바꿀 계정 없음 — 가장 이른 리셋 14:30 (main)']},
+   mac:{t1:'cc-relay',t2:'바꿀 계정이 없습니다',t3:'모든 계정이 임계를 넘었습니다 · 가장 이른 리셋 14:30 (main)'},
+   hl:[4,1,2] },
+ { key:'manage', label:'계정 관리', title:'계정 관리 — 칸을 누르면 계정 메뉴',
+   what:'상태 표시줄 칸을 누르면 계정 메뉴가 뜹니다. 계정은 사용자가 정한 순서대로 놓이고, 하나를 고르면 그 계정의 동작이 이어서 뜹니다. pro1 은 리프레시 토큰이 죽어 «재로그인 필요»입니다. 아래쪽의 «계정 추가»는 공식 로그인 창을 따로 띄워 지금 쓰는 계정은 건드리지 않습니다. 같은 동작이 명령 팔레트에도 있습니다.',
+   user:'필요할 때만.',
+   where:[[5,'계정 메뉴 — 위쪽 가운데'],[1,'상태 표시줄 칸 — 누르면 메뉴']],
+   basis:'<b>합의</b> 결정 6 추가 · 삭제 · 보류 · 결정 7 임계 조정 · R4 칸 하나로(메뉴에서 관리) · R7 순서를 사용자가 지정',
+   status:{text:'main  42% · 18%'},
+   accts:[BASE[0],BASE[1],A('pro1','Pro','relogin','—','—','',''),BASE[3]],
+   ctx:23, sess:SUBTITLE, transcript:WORKING, quick:2, hl:[5,1] },
+ { key:'halt', label:'자동 교체 멈춤', title:'Claude Code 가 바뀌어 자동 교체를 멈췄을 때',
+   what:'Claude Code 가 새 버전으로 올라갔습니다. cc-relay 가 시작 점검에서 키체인 형식이 예상과 다른 것을 찾고, 자동 교체만 멈췄습니다. 사용량 표시와 맥락 이어가기는 계속됩니다.',
+   user:'고칠 때까지는 지금처럼 손으로 /login 합니다. 고친 뒤 «다시 점검».',
+   where:[[3,'VS Code 알림 — 자세히 · 다시 점검'],[1,'상태 표시줄 칸 — 노란 바탕']],
+   basis:'<b>합의</b> Q1 (나) 직접 구현의 장치 2 · 4 — 시작 · 버전 변경 때 형식 점검, 다르면 자동 교체만 멈춤 · R3 사람이 손댈 일에는 알림',
+   status:{text:'자동 교체 멈춤 — 점검 실패',tone:'warn'},
+   accts:[A('main','Max','active','44%','18%','14:30','12-26'),BASE[1],BASE[2],BASE[3]],
+   ctx:18, sess:SUBTITLE, transcript:WORKING,
+   toast:{text:'Claude Code 2.1.354 에서 형식 점검에 실패해 자동 교체를 멈췄습니다. 사용량 표시와 맥락 이어가기는 계속됩니다.',btns:['자세히','다시 점검']},
+   hl:[3,1] }
+];
+
+const $ = (id)=>document.getElementById(id);
+let cur = 0;
+
+function renderStatic(){
+  $('folders').innerHTML = FOLDERS.map(([f,open])=>`<li class="${open?'open':''}"><span class="c">${open?'▾':'›'}</span>${f}</li>${open?'<li class="sub"><span class="c">▾</span>docs</li><li class="sub" style="padding-left:52px"><span class="c">▾</span>plan</li><li class="file">screen-mock.html</li><li class="file">지시서.md</li><li class="file on">계획서.md</li><li class="file">인계서.md</li><li class="sub"><span class="c">›</span>src</li>':''}`).join('');
+  $('code').innerHTML = PLAN.map(([h],i)=>`<div><span class="ln">${120+i}</span>${h}</div>`).join('');
+  $('tabs').innerHTML = SCENES.map((s,i)=>`<button class="tab" role="tab" data-i="${i}"><b>${i+1}</b>${s.label}</button>`).join('');
+  $('tabs').addEventListener('click',e=>{const b=e.target.closest('.tab'); if(b) go(+b.dataset.i);});
+  $('prev').onclick=()=>go((cur+SCENES.length-1)%SCENES.length);
+  $('next').onclick=()=>go((cur+1)%SCENES.length);
+  document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')$('next').click(); if(e.key==='ArrowLeft')$('prev').click();});
+}
+
+function renderTranscript(list){
+  return list.map(x=>{
+    switch(x.t){
+      case 'user':
+        if(x.by===PLUGIN) return `<div class="msg user plugin"><div class="frame">${PLUGIN}</div><div class="bubble">${x.text}</div></div>`;
+        return `<div class="msg user"><div class="bubble">${x.text}</div>${x.by?`<div class="by">${x.by}</div>`:''}</div>`;
+      case 'claude': return `<div class="msg claude"><span class="dot"></span><div>${x.text}</div></div>`;
+      case 'tool': return `<div class="tool"><span class="tn">${x.n}</span><span class="ta">${x.a}</span><span class="tr${x.run?' run':''}">${x.r}</span></div>`;
+      case 'log': return `<div class="log">${x.text}</div>`;
+      case 'err': return `<div class="err">${x.text}</div>`;
+      case 'div': return `<div class="divider">${x.text}</div>`;
+      case 'anno': return `<div class="anno">${x.text}</div>`;
+      case 'q': return `<div class="qcard"><div class="qt">${x.text}</div>${x.ops.map(([o,r])=>`<div class="op${r?' rec':''}"><i></i>${o}</div>`).join('')}</div>`;
+    }
+    return '';
+  }).join('');
+}
+
+function usageText(a){ return (a.s==='hold'||a.s==='relogin') ? '' : `${a.f} · ${a.w}   ↻ ${a.r5||'—'} · ${RW_FULL[a.rw]||'—'}`; }
+
+function go(i){
+  cur=i; const s=SCENES[i];
+  history.replaceState(null,'','#s'+(i+1));
+  document.querySelectorAll('.tab').forEach((b,j)=>b.setAttribute('aria-selected',j===i?'true':'false'));
+  $('iNo').textContent=`장면 ${i+1} / ${SCENES.length}`;
+  $('iTitle').textContent=s.title; $('iWhat').textContent=s.what; $('iUser').textContent=s.user;
+  $('iWhere').innerHTML=s.where.map(([n,t])=>`<li><i class="sw-co">${n}</i><span>${t}</span></li>`).join('');
+  $('iBasis').innerHTML=s.basis;
+
+  $('statusItem').className='si relay'+(s.status.tone?' '+s.status.tone:''); $('statusText').textContent=s.status.text;
+  $('sessTitle').textContent=s.sess;
+  $('transcript').innerHTML=renderTranscript(s.transcript);
+  $('ctxText').textContent=s.ctx+'%'; $('ctxRing').style.setProperty('--v',s.ctx);
+  $('modStack').className='modstack'+(s.mod?' on':''); $('modText').textContent=s.mod||'';
+
+  const tip=$('tooltip');
+  if(s.tooltip){
+    const al = s.tooltip.alert ? `<div class="alert ${s.tooltip.alert[0]}">${s.tooltip.alert[1]}</div>` : '';
+    tip.innerHTML=`<h4>cc-relay — 계정 ${s.accts.length}개 · 자동 교체 켜짐 · 정한 순서대로</h4>${al}<table><tr><th>계정</th><th>5시간</th><th>주간</th><th>5시간 리셋</th><th>주간 리셋</th><th>상태</th></tr>${s.accts.map(a=>`<tr><td><i class="ai ${a.s}"></i>${a.n} · ${a.p}</td><td>${a.f}</td><td>${a.w}</td><td>${a.r5||'—'}</td><td>${RW_FULL[a.rw]||'—'}</td><td>${STATE_KO[a.s]}</td></tr>`).join('')}</table><div class="foot">임계 5시간 95% · 주간 95% · 맥락 알림 40% · 인계 50% · 쉬는 계정 10분마다 — 누르면 계정 메뉴</div>`;
+    tip.classList.add('on');
+  } else tip.classList.remove('on');
+
+  const to=$('toast');
+  if(s.toast){ to.innerHTML=`<div class="tb"><span class="ic">!</span><div>${s.toast.text}</div></div><div class="tf"><span class="src">출처: cc-relay</span>${s.toast.btns.map((b,j)=>`<span class="btn${j?' sec':''}">${b}</span>`).join('')}</div>`; to.classList.add('on'); }
+  else to.classList.remove('on');
+
+  const mn=$('macNotif');
+  if(s.mac){ mn.innerHTML=`<div class="app"></div><div><div class="t1">${s.mac.t1}</div><div class="t2">${s.mac.t2}</div><div class="t3">${s.mac.t3}</div></div><div class="when">지금</div>`; mn.classList.add('on'); }
+  else mn.classList.remove('on');
+
+  const qk=$('quick');
+  if(s.quick!==undefined){
+    qk.innerHTML=`<div class="qin">계정을 고르세요 — 정한 순서대로</div>${s.accts.map((a,j)=>`<div class="qi${j===s.quick?' on':''}"><i class="ai ${a.s}"></i><span class="nm">${j+1}. ${a.n}</span><span class="pl">${a.p}</span><span class="ds">${usageText(a)}</span><span class="qst${a.s==='relogin'?' bad':''}">${STATE_KO[a.s]}</span></div>`).join('')}<div class="qsep">관리</div><div class="qi">+ 계정 추가…</div><div class="qi">↻ 지금 새로고침</div><div class="qi">설정 — 기본 임계 · 조회 주기 · 맥락 기준…</div><div class="qnext"><b>pro1 을 고르면</b> → 다시 로그인… · 지금 이 계정으로 교체 · 보류 / 재개 · 임계 조정(5시간 · 주간)… · 순서 바꾸기… · 별칭… · 삭제…(확인 창)</div>`;
+    qk.classList.add('on');
+  } else qk.classList.remove('on');
+
+  document.querySelectorAll('.hl').forEach(e=>e.classList.remove('hl'));
+  const targets = targetMap();
+  (s.hl||[]).forEach(n=>{
+    if(n===2){ t2Elements(s).forEach(e=>e.classList.add('hl')); return; }
+    const t=targets[n]; if(t&&visible(t)) t.classList.add('hl');
+  });
+  placeCallouts(s);
+}
+
+function visible(e){ return e && e.offsetParent!==null && getComputedStyle(e).display!=='none'; }
+function t2Elements(s){ const out=[]; (s.t2||['#promptWrap']).forEach(q=>document.querySelectorAll(q).forEach(e=>{ if(visible(e)) out.push(e); })); return out; }
+function targetMap(){ return {1:$('statusItem'),2:t2Elements(SCENES[cur])[0]||$('promptWrap'),3:$('toast'),4:$('macNotif'),5:$('quick')}; }
+function rel(e){ const c=$('canvas').getBoundingClientRect(), r=e.getBoundingClientRect(), k=c.width/W; return {x:(r.left-c.left)/k,y:(r.top-c.top)/k,w:r.width/k,h:r.height/k}; }
+function placeCallouts(s){
+  const t=targetMap();
+  const anchor={
+    1:(r)=>[r.x+r.w/2, r.y-16],
+    2:(r)=>[r.x-14, r.y+Math.min(r.h/2,14)],
+    3:(r)=>[r.x-4, r.y-4],
+    4:(r)=>[r.x-4, r.y-4],
+    5:(r)=>[r.x-4, r.y-4]
+  };
+  document.querySelectorAll('.co').forEach(co=>{
+    const n=+co.dataset.co, el=t[n];
+    if(!visible(el)){ co.classList.remove('show'); return; }
+    const [x,y]=anchor[n](rel(el));
+    co.style.left=(x-12)+'px'; co.style.top=(y-12)+'px';
+    co.classList.add('show');
+    co.classList.toggle('dim', !(s.hl||[]).includes(n));
+  });
+}
+function fit(){ const st=$('stage'), k=st.clientWidth/W; $('canvas').style.transform=`scale(${k})`; st.style.height=(H*k)+'px'; placeCallouts(SCENES[cur]); }
+
+renderStatic();
+const m=location.hash.match(/^#s(\d+)$/); go(m?Math.min(Math.max(+m[1]-1,0),SCENES.length-1):0);
+fit(); window.addEventListener('resize',fit);
+</script>
+</body>
+</html>

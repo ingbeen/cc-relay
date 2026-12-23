@@ -1,0 +1,5 @@
+{
+  "name": "cc-relay",
+  "owner": { "name": "cc-relay" },
+  "plugins": [{ "name": "cc-relay", "source": "./mod" }]
+}

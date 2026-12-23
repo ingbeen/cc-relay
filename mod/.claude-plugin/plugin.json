@@ -1,0 +1,6 @@
+{
+  "name": "cc-relay",
+  "version": "0.1.0",
+  "description": "한도에 닿으면 cc-relay 확장에 계정 교체를 요청하고, 맥락이 차면 같은 탭에서 이어 간다",
+  "types": "./types/index.d.ts"
+}

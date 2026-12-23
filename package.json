@@ -1,0 +1,45 @@
+{
+  "name": "cc-relay",
+  "displayName": "cc-relay",
+  "description": "여러 Claude 계정을 한도에 맞춰 자동으로 바꾸고, 맥락이 차면 같은 탭에서 이어 간다",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "cc-relay",
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/src/extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "cc-relay.menu", "title": "계정 메뉴", "category": "cc-relay" },
+      { "command": "cc-relay.addAccount", "title": "계정 추가", "category": "cc-relay" },
+      { "command": "cc-relay.swap", "title": "지금 교체", "category": "cc-relay" },
+      { "command": "cc-relay.pause", "title": "보류 · 재개", "category": "cc-relay" },
+      { "command": "cc-relay.thresholds", "title": "계정 임계 조정", "category": "cc-relay" },
+      { "command": "cc-relay.order", "title": "계정 순서", "category": "cc-relay" },
+      { "command": "cc-relay.alias", "title": "계정 별칭", "category": "cc-relay" },
+      { "command": "cc-relay.login", "title": "다시 로그인", "category": "cc-relay" },
+      { "command": "cc-relay.remove", "title": "계정 삭제", "category": "cc-relay" },
+      { "command": "cc-relay.refresh", "title": "지금 새로고침", "category": "cc-relay" },
+      { "command": "cc-relay.recheck", "title": "다시 점검", "category": "cc-relay" },
+      { "command": "cc-relay.defaultThresholds", "title": "기본 임계", "category": "cc-relay" },
+      { "command": "cc-relay.handoffPercent", "title": "맥락 인계 기준", "category": "cc-relay" },
+      { "command": "cc-relay.pollMinutes", "title": "조회 주기", "category": "cc-relay" }
+    ]
+  },
+  "scripts": {
+    "build": "node node_modules/typescript/lib/tsc.js -p .",
+    "check": "scripts/check.sh"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/vscode": "1.150.0",
+    "typescript": "7.0.2"
+  }
+}
