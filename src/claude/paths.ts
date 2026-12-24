@@ -29,6 +29,7 @@ export interface LockPlace {
 }
 
 export interface ClaudePlaces {
+  readonly configDir?: string;
   readonly configHome: string;
   readonly configFile: string;
   readonly credentialService: string;
@@ -84,6 +85,7 @@ export function claudePlaces(env: NodeJS.ProcessEnv, home: string): ClaudePlaces
     path.join(configDir === undefined ? home : configHome, '.claude.json'),
   );
   return {
+    configDir,
     configHome,
     configFile,
     credentialService: configDir === undefined ? LIVE_SERVICE : serviceForConfigDir(configDir),

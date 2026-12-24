@@ -6,6 +6,7 @@ import { atomicReplacer, type FileReplacer } from '../src/claude/config';
 import { Keychain, type SecurityRunner } from '../src/claude/keychain';
 import type { LockTiming } from '../src/claude/locks';
 import { type ClaudePlaces, claudePlaces, LOCK_NAMES } from '../src/claude/paths';
+import type { ClaudeBinary } from '../src/claude/versions';
 import { type Announcer, Engine } from '../src/engine/engine';
 import type { EngineState } from '../src/engine/engineState';
 import { StateDir } from '../src/engine/stateDir';
@@ -114,6 +115,8 @@ export interface BenchOptions {
   readonly replacer?: FileReplacer;
   readonly announcer?: Announcer;
   readonly menuWaitMs?: number;
+  readonly extensionBinary?: () => ClaudeBinary;
+  readonly configDir?: string;
 }
 
 export class Bench {
@@ -129,7 +132,7 @@ export class Bench {
 
   constructor(private readonly options: BenchOptions = {}) {
     mkdirSync(path.join(this.home, '.claude'));
-    this.places = claudePlaces({ USER: 'tester' }, this.home);
+    this.places = claudePlaces({ USER: 'tester', CLAUDE_CONFIG_DIR: options.configDir }, this.home);
     this.dir = new StateDir(path.join(this.home, 'state'));
     this.binary = { version: '9.9.9', file: path.join(this.home, 'claude') };
     writeFileSync(this.binary.file, Object.values(LOCK_NAMES).join('\n'));
@@ -153,7 +156,7 @@ export class Bench {
       keychain: new Keychain(run),
       api: this.server.api,
       places: this.places,
-      extensionBinary: () => undefined,
+      extensionBinary: this.options.extensionBinary ?? (() => undefined),
       terminalBinary: async () => this.binary,
       now: () => this.now,
       timing: QUICK,

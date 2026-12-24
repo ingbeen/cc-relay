@@ -2,7 +2,7 @@
 
 ## claude-swap
 
-`src/claude/` · `src/anthropic/` · `src/accounts/` 의 일부는 claude-swap v1.7.0(https://github.com/realiti4/claude-swap)의 방식을 TypeScript 로 옮긴 것이다. 원본의 라이선스 전문은 아래와 같다.
+`src/claude/` · `src/anthropic/` · `src/accounts/` · `src/engine/swap.ts` 의 일부는 claude-swap v1.7.0(https://github.com/realiti4/claude-swap)의 방식을 TypeScript 로 옮긴 것이다. 원본의 라이선스 전문은 아래와 같다.
 
 ```
 MIT License

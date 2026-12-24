@@ -23,7 +23,7 @@ export interface TabRequest {
 
 export interface Swap {
   readonly at: number;
-  readonly from?: { readonly name: string };
+  readonly from: { readonly name: string };
   readonly to: { readonly name: string };
   readonly reason: 'threshold' | 'limit' | 'menu' | 'login';
   readonly percent?: number;
@@ -33,6 +33,7 @@ export interface EngineView {
   readonly format: number;
   readonly current?: { readonly thresholds: { readonly fiveHour: number; readonly sevenDay: number } };
   readonly handoffPercent?: number;
+  readonly configDir?: string;
   readonly lastSwap?: Swap;
   readonly waits: Readonly<Record<string, { readonly stepStartedAt: number }>>;
   readonly answers: Readonly<
@@ -66,6 +67,10 @@ export function readView(text: string): EngineView | undefined {
   }
 }
 
+export function isManagedLogin({ configDir }: EngineView, ownConfigDir: string | undefined): boolean {
+  return configDir === ownConfigDir;
+}
+
 export function isOverThreshold(rateLimits: readonly RateLimit[], { current }: EngineView): boolean {
   if (current === undefined) return false;
   const limits = new Map([
@@ -86,7 +91,7 @@ export function nextMove(sessionId: string, stepStartedAt: number, view: EngineV
 
 export function swapLine({ from, to, reason, percent }: Swap): string {
   const why = percent === undefined ? REASONS[reason] : `${REASONS[reason]} ${percent}%`;
-  return `계정 교체 ${from?.name ?? '알 수 없음'} → ${to.name} (${why})`;
+  return `계정 교체 ${from.name} → ${to.name} (${why})`;
 }
 
 export function isDocPath(doc: unknown): doc is string {

@@ -9,7 +9,7 @@ import { checkFormat } from '../claude/formatCheck';
 import type { Keychain } from '../claude/keychain';
 import { LOCK_TIMING, type LockTiming } from '../claude/locks';
 import type { ClaudePlaces } from '../claude/paths';
-import { type ClaudeBinary, versionsToCheck } from '../claude/versions';
+import { type ClaudeBinary, siblingBinary, versionsToCheck } from '../claude/versions';
 import { idleAccounts } from './chooser';
 import {
   type EngineState,
@@ -29,7 +29,7 @@ import type { StateDir } from './stateDir';
 import { Swapper, type SwapResult } from './swap';
 
 const BEAT_MS = 5_000;
-const RETRY_CHECK_MS = 60_000;
+const RETRY_CHECK_MS = { unavailable: 60_000, failed: 10 * 60_000, passed: Number.POSITIVE_INFINITY };
 const KEEP_REPORTS_MS = 24 * 3_600_000;
 const MOST_FAILURES = 3;
 const LOG = 'swap-log.jsonl';
@@ -83,6 +83,10 @@ export class Engine {
       state,
       refresh: login => refreshLogin(api, login, now),
       liveAccount: async () => (await readOauthAccount(places.configFile)).accountUuid,
+      isLiveLogin: async words => {
+        const live = await keychain.read(places.credentialService, places.credentialAccount);
+        return words.some(word => live?.includes(word) === true);
+      },
       timing,
     });
     const shared = { file: this.file, state, keychain, api, places, vault: this.vault, registry: this.registry, mustLead, now };
@@ -109,7 +113,7 @@ export class Engine {
 
   async start(onProblem: (reason: string) => void): Promise<() => Promise<void>> {
     const { state } = this.parts;
-    const report = (error: unknown): void => onProblem(reasonOf(error, '엔진이 이번 차례를 마치지 못했습니다'));
+    const report = (error: unknown): void => onProblem(reasonOf(error, 'cc-relay 가 하던 일을 마치지 못했습니다'));
     const beat = (): void => void this.lead().then(() => this.run()).catch(report);
     const requests = state.pathOf('requests');
     await state.makeDir(requests);
@@ -232,6 +236,7 @@ export class Engine {
     const { state } = this;
     const { settings, accounts } = book;
     state.handoffPercent = settings.handoffPercent;
+    state.configDir = this.parts.places.configDir;
     if (state.current === undefined) return;
     const { uuid } = state.current;
     const account = accounts.find(known => known.uuid === uuid);
@@ -271,18 +276,23 @@ export class Engine {
     const { keychain, places, extensionBinary, terminalBinary } = this.parts;
     const terminal = await terminalBinary();
     const recent = reports.filter(({ at }) => this.now() - at <= recentMs);
-    const inUse = [...recent.flatMap(({ version }) => version ?? []), ...(terminal === undefined ? [] : [terminal.version])];
+    const inUse = [...recent.flatMap(({ version }) => version ?? []), ...(terminal === undefined ? [] : [terminal.version]), ...state.failedVersions];
     const newVersions = versionsToCheck(inUse, state.passedVersions);
     const versions = newVersions.join();
     if (this.checked?.versions === versions && this.now() < this.checked.retryAt) return;
     state.check = { kind: 'pending' };
     await this.file.save();
-    const binaries = [extensionBinary(), terminal].filter((binary): binary is ClaudeBinary => binary !== undefined);
+    const ours = extensionBinary();
+    const siblings = ours === undefined ? [] : newVersions.map(version => siblingBinary(ours, version));
+    const binaries = [ours, terminal, ...siblings].filter((binary): binary is ClaudeBinary => binary !== undefined);
     state.check = await checkFormat({ keychain, places, newVersions, binaries });
-    const hasPassed = state.check.kind === 'passed';
-    if (hasPassed) state.passedVersions = [...state.passedVersions, ...newVersions];
-    const retryAt = state.check.kind === 'unavailable' ? this.now() + RETRY_CHECK_MS : Number.POSITIVE_INFINITY;
-    this.checked = { versions: hasPassed ? '' : versions, retryAt };
+    const { kind } = state.check;
+    if (kind === 'passed') {
+      state.passedVersions = [...state.passedVersions, ...newVersions];
+      state.failedVersions = [];
+    }
+    if (state.check.kind === 'failed') state.failedVersions = [...new Set([...state.failedVersions, ...(state.check.versions ?? [])])].sort();
+    this.checked = { versions: kind === 'passed' ? '' : versions, retryAt: this.now() + RETRY_CHECK_MS[kind] };
   }
 
   private async serveMenu(request: MenuRequest, check: () => Promise<void>): Promise<void> {
@@ -296,6 +306,8 @@ export class Engine {
   private async answerMenu(request: MenuRequest, check: () => Promise<void>): Promise<MenuAnswer> {
     if (request.reason === 'swap') return this.swapByHand(request.to);
     if (request.reason === 'recheck') {
+      const ours = this.parts.extensionBinary()?.version;
+      this.state.failedVersions = this.state.failedVersions.filter(version => version === ours);
       this.state.stop = undefined;
       this.state.failures = 0;
       this.checked = undefined;

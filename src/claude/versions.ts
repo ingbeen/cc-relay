@@ -11,6 +11,11 @@ export function extensionBinary(extensionPath: string, version: string): ClaudeB
   return { version, file: path.join(extensionPath, 'resources', 'native-binary', 'claude') };
 }
 
+export function siblingBinary({ version, file }: ClaudeBinary, wanted: string): ClaudeBinary | undefined {
+  const sibling = file.replace(`-${version}-`, `-${wanted}-`);
+  return sibling === file ? undefined : { version: wanted, file: sibling };
+}
+
 export async function terminalBinary(link: string): Promise<ClaudeBinary | undefined> {
   const file = await fs.realpath(link).catch(() => undefined);
   if (file === undefined) return undefined;

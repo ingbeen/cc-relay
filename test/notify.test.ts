@@ -44,7 +44,7 @@ test('V17 교체가 연속 3번 실패하면 «자동 교체 멈춤»을 한 번
     await bench.pass(2 * MINUTE);
   }
   assert.deepEqual(told.map(({ key, title, tone, remedy }) => [key, title, tone, remedy.kind]), [['stop:failures', '자동 교체 멈춤', 'yellow', 'recheck']]);
-  assert.match(told[0]?.detail ?? '', /연속 3번/);
+  assert.match(told[0]?.detail ?? '', /연속 3번.*다시 점검/);
   assert.equal(JSON.stringify(told).includes('FAKE'), false);
 });
 
@@ -92,7 +92,7 @@ test('V22 형식 점검이 실패하면 칸은 노랑이고 한 번 알리며, �
   bench.binary.version = '9.9.10';
   await bench.pass(5 * MINUTE);
   assert.deepEqual(told.map(({ key, tone, remedy }) => [key, tone, remedy.kind]), [['check', 'yellow', 'recheck']]);
-  assert.match(told[0]?.detail ?? '', /잠금 이름.*사용량 표시와 맥락 이어가기는 계속/);
+  assert.match(told[0]?.detail ?? '', /잠금 이름.*\/login.*다시 점검.*사용량 표시와 맥락 이어가기는 계속/);
 });
 
 test('V22 «점검 전»은 칸만 노랑이고 알리지 않는다', async () => {
@@ -129,10 +129,10 @@ test('V13 멈춘 탭이 리셋되면 이어질 때만 그렇다고 덧붙인다 
   }
 });
 
-test('리셋 시각을 모르면 모른다고 적는다', async () => {
+test('리셋 시각을 모르면 모른다고 적고, 특정 모델의 한도일 수 있다고 알린다', async () => {
   const { bench } = await setUp();
   const [concern] = await concernsWith(bench, { shortage: { willResume: false } });
-  assert.match(concern?.detail ?? '', /모릅니다/);
+  assert.match(concern?.detail ?? '', /모릅니다.*다른 모델로 바꿔/);
 });
 
 test('V17 재로그인이 필요해진 계정마다 한 번 알리고, 보류한 계정과 지금 쓰는 계정은 알리지 않는다', async () => {
@@ -165,7 +165,7 @@ test('V15 쉬는 계정이 모두 오래 조회 실패면 칸은 노랑이고 �
 test('엔진이 차례를 마치지 못한 까닭은 칸과 메뉴로만 알린다', async () => {
   const { bench } = await setUp();
   const concerns = await concernsWith(bench, { trouble: '상태 파일에 쓰지 못했습니다' });
-  assert.deepEqual(concerns.map(({ tone, isAlert, detail }) => [tone, isAlert, detail]), [['yellow', false, '상태 파일에 쓰지 못했습니다']]);
+  assert.deepEqual(concerns.map(({ tone, isAlert, detail }) => [tone, isAlert, detail]), [['yellow', false, '상태 파일에 쓰지 못했습니다. 잠시 뒤 다시 합니다']]);
 });
 
 test('시각은 오늘이면 시 · 분만, 아니면 날짜를 붙이고, 초는 반올림한다', () => {
@@ -176,4 +176,17 @@ test('시각은 오늘이면 시 · 분만, 아니면 날짜를 붙이고, 초�
 
 test('알림 글에는 백틱을 빼고 보인다', () => {
   assert.equal(plain('손으로 `/login` 하세요'), '손으로 /login 하세요');
+});
+
+test('지금 계정을 확인하지 못해 자동 교체가 거절되는 동안 칸은 노랑이고 까닭을 보이며, 교체되면 없어진다', async () => {
+  const { bench, told } = await setUp();
+  bench.server.expired.add('FAKE-ACCESS-max');
+  bench.tab('one').measure(full(bench));
+  await bench.pass(10 * MINUTE);
+  const [concern, ...others] = await concernsWith(bench, {});
+  assert.deepEqual([concern?.key, concern?.tone, concern?.isAlert, others, bench.liveOwner], ['refusal', 'yellow', false, [], 'max']);
+  assert.match(concern?.detail ?? '', /지금 계정을 확인하지 못했습니다.*401.*1분마다/);
+  bench.server.expired.clear();
+  await bench.pass(2 * MINUTE);
+  assert.deepEqual([bench.liveOwner, await concernsWith(bench, {}), told], ['pro', [], []]);
 });

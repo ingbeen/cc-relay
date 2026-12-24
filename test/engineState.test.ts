@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { readView } from '../mod/hooks/exchange';
 import { isSwapAllowed, keepAnswer, StateFile } from '../src/engine/engineState';
 import { NotLeading } from '../src/engine/leader';
 import { StateDir } from '../src/engine/stateDir';
@@ -51,4 +53,10 @@ test('답은 최근 것 쉰 개만 두고, 같은 탭의 새 답은 가장 새�
   keepAnswer(answers, 'new', 101);
   assert.equal(Object.keys(answers).length, 50);
   assert.deepEqual([answers['t0'], answers['t1'], answers['t2'], answers['new']], [100, undefined, 2, 101]);
+});
+
+test('엔진이 쓴 상태를 mod 가 읽는다 — 형식 번호가 같다', async () => {
+  const dir = new StateDir(temporaryDir());
+  await new StateFile(dir, lead).save();
+  assert.notEqual(readView(readFileSync(dir.pathOf('state.json'), 'utf8')), undefined);
 });

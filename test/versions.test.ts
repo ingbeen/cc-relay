@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { extensionBinary, missingTexts, terminalBinary, versionsToCheck } from '../src/claude/versions';
+import { extensionBinary, missingTexts, siblingBinary, terminalBinary, versionsToCheck } from '../src/claude/versions';
 import { temporaryDir } from '../support/logins';
 
 test('쓰는 판 중 점검을 통과한 적 없는 것만 고른다', () => {
@@ -38,4 +38,11 @@ test('읽는 조각의 경계에 걸친 글자도 찾는다', async () => {
     writeFileSync(file, bytes);
     assert.deepEqual(await missingTexts(file, ['needle', 'absent']), ['absent'], `경계 앞 ${before}바이트`);
   }
+});
+
+test('다른 창이 실은 판의 실행 파일은 옆 확장 폴더에 있다 — 폴더 이름에 판이 없으면 모른다', () => {
+  const ours = extensionBinary('/ext/anthropic.claude-code-2.1.355-darwin-arm64', '2.1.355');
+  assert.deepEqual(siblingBinary(ours, '2.1.357'), extensionBinary('/ext/anthropic.claude-code-2.1.357-darwin-arm64', '2.1.357'));
+  assert.equal(siblingBinary(ours, '2.1.355'), undefined);
+  assert.equal(siblingBinary(extensionBinary('/ext/claude', '2.1.355'), '2.1.357'), undefined);
 });

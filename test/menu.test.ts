@@ -126,6 +126,8 @@ test('주간만 임계를 넘어도 임계다', async () => {
   await desk.bench.engine.registry.change('uuid-pro', { thresholds: { sevenDay: 5 } });
   await desk.play([]);
   assert.equal(desk.shown[0]?.items[1]?.description, '임계');
+  await desk.play([') pro ']);
+  assert.match(desk.shown[1]?.items.find(({ label }) => label.includes('교체'))?.description ?? '', /임계를 넘은 계정입니다 — 쓸 수 있는 다른 계정이 있으면/);
 });
 
 test('조회가 막 실패했어도 앞의 값이 지난 값이라고 밝힌다', async () => {
@@ -274,6 +276,21 @@ test('다시 로그인에서 다른 계정으로 로그인했으면 그렇다고
   desk.warnings.length = 0;
   desk.signIn = async () => ({ kind: 'renewed', uuid: 'uuid-pro' });
   await desk.play([') pro ', '다시 로그인']);
+  assert.deepEqual(desk.warnings, []);
+});
+
+test('지금 쓰는 계정으로 다시 로그인했으면, 다음 교체 때 덮인다는 것과 /login 을 알린다 — 처음 등록할 때는 알리지 않는다', async () => {
+  const desk = await setUp();
+  desk.signIn = async () => ({ kind: 'renewed', uuid: 'uuid-max' });
+  for (const steps of [[') max ', '다시 로그인'], ['계정 추가']]) {
+    desk.warnings.length = 0;
+    await desk.play(steps);
+    assert.match(desk.warnings.join('|'), /^지금 쓰는 계정입니다 — [^|]*다음 교체 때 [^|]*덮입니다[^|]*\/login 하세요$/);
+  }
+  desk.warnings.length = 0;
+  await desk.bench.engine.registry.remove('uuid-max');
+  desk.signIn = async () => ({ kind: await desk.bench.engine.registry.recordLogin(fakeAccount('max'), 'max'), uuid: 'uuid-max' });
+  await desk.play(['계정 추가']);
   assert.deepEqual(desk.warnings, []);
 });
 

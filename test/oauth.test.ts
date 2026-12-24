@@ -71,3 +71,9 @@ test('모양이 다른 토큰 응답은 실패이고, 이유에 응답 글자가
     assert.equal(JSON.stringify(result).includes('FAKE'), false);
   }
 });
+
+test('만료만 모르는 응답이면 뒤를 잇는 토큰을 버리지 않고, 한 시간짜리로 본다', async () => {
+  const result = await refresh({ body: { access_token: 'FAKE-NEW-ACCESS', refresh_token: 'FAKE-NEW-REFRESH', expires_in: '60' } });
+  const next = result.kind === 'refreshed' ? result.login : undefined;
+  assert.deepEqual([next?.accessToken, next?.refreshToken, next?.expiresAt], ['FAKE-NEW-ACCESS', 'FAKE-NEW-REFRESH', NOW + 3_600_000]);
+});

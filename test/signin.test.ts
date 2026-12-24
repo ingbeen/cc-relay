@@ -34,6 +34,7 @@ function setUp(): World {
     state,
     refresh: async () => ({ kind: 'rejected' }),
     liveAccount: async () => 'uuid-max',
+    isLiveLogin: async () => false,
     timing: QUICK,
   });
   const launches: SignInLaunch[] = [];

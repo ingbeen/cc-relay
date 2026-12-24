@@ -29,6 +29,7 @@ function setUp(parts: Partial<VaultParts> = {}): { vault: Vault; security: FakeS
     state,
     refresh,
     liveAccount: async () => 'uuid-max',
+    isLiveLogin: async () => false,
     timing: { waitMs: 3_000, touchMs: 1_000, retryMs: 2 },
     keepRetryMs: [0, 0, 0],
     ...parts,
@@ -69,6 +70,16 @@ test('지금 계정이거나 지금 계정을 모르면 갱신을 보내지 않�
     const { vault, security, sent } = setUp({ liveAccount });
     await vault.write('uuid-pro', pro);
     assert.equal((await vault.renew('uuid-pro', OLD)).kind, 'failed');
+    assert.deepEqual([sent, itemOf(security)], [[], pro.fields]);
+  }
+});
+
+test('보관본의 토큰이나 그 계정이 지금 로그인에도 들어 있으면(로그인이 섞임) 갱신을 보내지 않고 /login 을 안내한다', async () => {
+  for (const mixed of ['FAKE-REFRESH-pro', 'uuid-pro']) {
+    const { vault, security, sent } = setUp({ isLiveLogin: async words => words.includes(mixed) });
+    await vault.write('uuid-pro', pro);
+    const result = await vault.renew('uuid-pro', OLD);
+    assert.match(result.kind === 'failed' ? result.reason : '', /섞였을 수 있어.*\/login/);
     assert.deepEqual([sent, itemOf(security)], [[], pro.fields]);
   }
 });

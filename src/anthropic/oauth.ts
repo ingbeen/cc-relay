@@ -4,6 +4,7 @@ const TOKEN_URL = 'https://platform.claude.com/v1/oauth/token';
 const CLIENT_ID = '9d1c250a-e61b-44d9-88ed-5944d1962f5e';
 const READ_TIMEOUT_MS = 5_000;
 const REFRESH_TIMEOUT_MS = 30_000;
+const UNKNOWN_LIFE_S = 3_600;
 
 export interface AnthropicApi {
   readonly fetch: typeof fetch;
@@ -97,11 +98,11 @@ function isSeconds(value: unknown): value is number {
 function renewed(login: ClaudeLogin, body: unknown, now: number): ClaudeLogin | undefined {
   const answer = fieldsOf(body) ?? {};
   const { access_token, expires_in, refresh_token, refresh_token_expires_in, scope } = answer;
-  if (!isText(access_token) || !isSeconds(expires_in)) return undefined;
+  if (!isText(access_token) || !(isSeconds(expires_in) || isText(refresh_token))) return undefined;
   return {
     ...login,
     accessToken: access_token,
-    expiresAt: now + expires_in * 1_000,
+    expiresAt: now + (isSeconds(expires_in) ? expires_in : UNKNOWN_LIFE_S) * 1_000,
     ...(isText(refresh_token) ? { refreshToken: refresh_token } : {}),
     ...(isSeconds(refresh_token_expires_in) ? { refreshTokenExpiresAt: now + refresh_token_expires_in * 1_000 } : {}),
     ...(isText(scope) ? { scopes: scope.split(/\s+/).filter(isText) } : {}),

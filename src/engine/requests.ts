@@ -42,6 +42,7 @@ type Release = 'all' | 'blocked' | 'none';
 interface Outlook {
   readonly choice: Choice;
   readonly isUnsure: boolean;
+  readonly refusal?: string;
 }
 
 function overWindows(request: TabRequest, seen: Usage, limitOf: (name: WindowName) => number): HeldWindow[] {
@@ -70,9 +71,11 @@ function blockedWindows(request: TabRequest, seen: Usage, thresholds: Thresholds
 }
 
 function carriedWindows(request: TabRequest): HeldWindow[] {
-  const full = overWindows(request, request.usage, () => 100);
+  const openWindows = (limit: number): HeldWindow[] =>
+    overWindows(request, request.usage, () => limit).filter(({ endsAt }) => endsAt > request.stepStartedAt);
+  const full = openWindows(100);
   if (full.length > 0) return full;
-  const all = overWindows(request, request.usage, () => 0).sort((one, other) => one.endsAt - other.endsAt);
+  const all = openWindows(0).sort((one, other) => one.endsAt - other.endsAt);
   return all.slice(0, 1);
 }
 
@@ -108,7 +111,7 @@ export class TabRequests {
     const book = await this.parts.registry.read();
     const pending = await this.sort(book);
     if (pending.length === 0) this.rest();
-    else if (this.isLookDue(book)) await this.look(pending, book);
+    else if (this.isLookDue(pending, book)) await this.look(pending, book);
   }
 
   private get state(): EngineState {
@@ -118,6 +121,7 @@ export class TabRequests {
   private rest(): void {
     this.hold = undefined;
     this.state.shortage = undefined;
+    this.state.refusal = undefined;
     this.parts.poller.forgetLive();
   }
 
@@ -180,23 +184,36 @@ export class TabRequests {
     return JSON.stringify([accounts, book.settings.thresholds, isSwapAllowed(this.state)]);
   }
 
-  private isLookDue(book: AccountBook): boolean {
+  private isLookDue(requests: readonly TabRequest[], book: AccountBook): boolean {
     const { hold, state } = this;
     if (hold === undefined || this.parts.now() >= hold.until || hold.key !== this.keyOf(book)) return true;
     if (Object.values(state.waits).some(({ seenAt }) => seenAt > hold.lookedAt)) return true;
-    return isSwapAllowed(state) && this.parts.now() >= this.retrySwapAt && this.chooseNow(book).candidate !== undefined;
+    return isSwapAllowed(state) && this.parts.now() >= this.retrySwapAt && this.chooseNow(requests, book).candidate !== undefined;
   }
 
-  private chooseNow(book: AccountBook): Choice {
-    const { readings, current } = this.state;
-    return choose(idleAccounts(book, current?.uuid), book.settings, uuid => usageIn(readings[uuid]));
+  private chooseNow(requests: readonly TabRequest[], book: AccountBook): Choice {
+    const { readings, current, modelLimitedAt } = this.state;
+    const oldestAt = this.parts.now() - PATIENCE_MS;
+    const idle = idleAccounts(book, current?.uuid);
+    const usable = this.isModelLimited(requests, book) ? idle.filter(({ uuid }) => (modelLimitedAt[uuid] ?? 0) <= oldestAt) : idle;
+    return choose(usable, book.settings, uuid => usageIn(readings[uuid]));
+  }
+
+  private isModelLimited(requests: readonly TabRequest[], book: AccountBook): boolean {
+    return requests.every(request => this.causeOf(request, book).length === 0);
+  }
+
+  private causeOf(request: TabRequest, book: AccountBook): readonly HeldWindow[] {
+    const wait = this.state.waits[request.id];
+    const isUndecided = wait !== undefined && wait.blocked === undefined;
+    return isUndecided ? blockedWindows(request, request.usage, this.thresholds(book), this.parts.now()) : this.heldBy(request, book);
   }
 
   private async look(requests: readonly TabRequest[], book: AccountBook): Promise<void> {
     const lookedAt = this.parts.now();
     const { releases, isUnsure: isLiveUnsure } = await this.readReleases(requests, book);
     const waiting = this.continueReleased(requests, request => releases.get(request) === 'all');
-    const outlook = waiting.length > 0 ? await this.trySwap(waiting, book) : { choice: NOTHING, isUnsure: false };
+    const outlook: Outlook | 'swapped' = waiting.length > 0 ? await this.trySwap(waiting, book) : { choice: NOTHING, isUnsure: false };
     if (outlook === 'swapped') {
       this.rest();
       await this.sort(await this.parts.registry.read());
@@ -208,6 +225,7 @@ export class TabRequests {
     if (!outlook.isUnsure) this.giveUpHopeless(left, choice, lookedAt, book);
 
     const { state } = this;
+    state.refusal = outlook.refusal;
     const willResume = Object.keys(state.waits).length > 0;
     const earliestReset = earliest([choice.earliestReset, ...left.map(request => endOf(this.heldBy(request, book)))]);
     const isShort = isSwapAllowed(state) && choice.candidate === undefined && left.length > 0;
@@ -223,18 +241,21 @@ export class TabRequests {
   }
 
   private async trySwap(requests: readonly TabRequest[], book: AccountBook): Promise<Outlook | 'swapped'> {
-    const { check, current } = this.state;
+    const { check, current, modelLimitedAt } = this.state;
     if (!isSwapAllowed(this.state)) return { choice: NOTHING, isUnsure: check.kind === 'pending' || check.kind === 'unavailable' };
     const triedAt = this.parts.now();
-    if (triedAt < this.retrySwapAt) return { choice: this.chooseNow(book), isUnsure: true };
+    if (triedAt < this.retrySwapAt) return { choice: this.chooseNow(requests, book), isUnsure: true, refusal: this.state.refusal };
     await this.parts.poller.refresh(idleAccounts(book, current?.uuid).map(({ uuid }) => uuid));
-    const choice = this.chooseNow(await this.parts.registry.read());
+    const choice = this.chooseNow(requests, await this.parts.registry.read());
     if (choice.candidate === undefined) return { choice, isUnsure: choice.isUnsure };
-    const { kind } = await this.swapFor(requests, choice.candidate.uuid, book);
+    const isModelLimited = this.isModelLimited(requests, book);
+    const result = await this.swapFor(requests, choice.candidate.uuid, book);
+    const { kind } = result;
+    if (kind === 'swapped' && isModelLimited && current !== undefined) modelLimitedAt[current.uuid] = triedAt;
     if (kind === 'swapped') return kind;
     this.retrySwapAt = triedAt + REUSE_MS;
     if (kind === 'failed') await this.dropThresholds(requests);
-    return { choice, isUnsure: true };
+    return { choice, isUnsure: true, refusal: result.kind === 'refused' ? result.reason : undefined };
   }
 
   private giveUpHopeless(requests: readonly TabRequest[], choice: Choice, now: number, book: AccountBook): void {
@@ -294,10 +315,7 @@ export class TabRequests {
   private swapFor(requests: readonly TabRequest[], to: string, book: AccountBook): Promise<SwapResult> {
     const reason = requests.some(request => request.reason === 'limit') ? 'limit' : 'threshold';
     const percents = requests.flatMap(request => {
-      const wait = this.state.waits[request.id];
-      const isUndecided = wait !== undefined && wait.blocked === undefined;
-      const held = isUndecided ? blockedWindows(request, request.usage, this.thresholds(book), this.parts.now()) : this.heldBy(request, book);
-      const names = held.map(({ name }) => name);
+      const names = this.causeOf(request, book).map(({ name }) => name);
       return names.flatMap(name => request.usage[name]?.percent ?? []);
     });
     return this.parts.swap(to, reason, percents.length === 0 ? undefined : Math.max(...percents));

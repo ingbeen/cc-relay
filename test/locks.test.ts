@@ -125,6 +125,19 @@ test('쥐고 있는 동안 시각을 갱신해 오래된 것으로 보이지 않
   assert.equal(existsSync(lock.dir), false);
 });
 
+test('시각을 갱신하는 동안에도, 남이 넘겨받아 새로 만든 잠금은 제 것으로 여기지 않는다', async () => {
+  const [lock] = fourLocks() as [LockPlace];
+  await withLocks([lock], async () => {
+    rmdirSync(lock.dir);
+    await sleep(5);
+    mkdirSync(lock.dir);
+    const taken = statSync(lock.dir).mtimeMs;
+    await sleep(80);
+    assert.equal(statSync(lock.dir).mtimeMs, taken);
+  }, { ...QUICK, touchMs: 20 });
+  assert.equal(existsSync(lock.dir), true);
+});
+
 test('남이 넘겨받아 새로 만든 잠금은 지우지 않는다', async () => {
   const [lock] = fourLocks() as [LockPlace];
   await withLocks([lock], async () => {

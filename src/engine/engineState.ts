@@ -31,7 +31,7 @@ export type SwapReason = 'threshold' | 'limit' | 'menu' | 'login';
 
 export interface SwapRecord {
   readonly at: number;
-  readonly from?: NamedAccount;
+  readonly from: NamedAccount;
   readonly to: NamedAccount;
   readonly reason: SwapReason;
   readonly percent?: number;
@@ -59,17 +59,21 @@ export interface EngineState {
   readonly format: typeof FORMAT;
   current?: NamedAccount & { readonly thresholds: Thresholds };
   handoffPercent?: number;
+  configDir?: string;
   lastSwap?: SwapRecord;
   check: { readonly kind: 'pending' } | FormatCheckResult;
   passedVersions: readonly string[];
+  failedVersions: readonly string[];
   failures: number;
   stop?: Stop;
+  refusal?: string;
   shortage?: { readonly earliestReset?: number; readonly willResume: boolean };
   areIdleReadingsFailing: boolean;
   trouble?: string;
   readings: Record<string, Reading>;
   waits: Record<string, Wait>;
   answers: Record<string, TabAnswer>;
+  modelLimitedAt: Record<string, number>;
   menuAnswers: Record<string, MenuAnswer>;
   alerted: readonly string[];
 }
@@ -84,11 +88,13 @@ function emptyState(): EngineState {
     format: FORMAT,
     check: { kind: 'pending' },
     passedVersions: [],
+    failedVersions: [],
     failures: 0,
     areIdleReadingsFailing: false,
     readings: {},
     waits: {},
     answers: {},
+    modelLimitedAt: {},
     menuAnswers: {},
     alerted: [],
   };

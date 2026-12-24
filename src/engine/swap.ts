@@ -69,7 +69,6 @@ export class Swapper {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const live = await this.confirmLiveAccount();
       if ('reason' in live) return { kind: 'refused', reason: live.reason };
-      if (live.uuid === uuid) return { kind: 'refused', reason: '이미 그 계정입니다' };
       const result = await this.exchangeLocked(live, uuid);
       if (result !== TOKEN_CHANGED) return result;
     }
@@ -85,7 +84,7 @@ export class Swapper {
     try {
       return await state.withLock(
         LOCK,
-        () => vault.holding([live.uuid, to], keep => withLocks(places.locksInOrder, () => exchange(keep), timing)),
+        () => vault.holding([...new Set([live.uuid, to])], keep => withLocks(places.locksInOrder, () => exchange(keep), timing)),
         timing,
       );
     } catch (error) {
@@ -100,6 +99,7 @@ export class Swapper {
     const current = parseCredential(before.raw);
     if (current.login.accessToken !== live.accessToken) return TOKEN_CHANGED;
     if (before.account.accountUuid !== live.uuid) return { kind: 'mixed', reason: MIXED };
+    if (live.uuid === to) return { kind: 'refused', reason: '이미 그 계정입니다' };
 
     const { accounts } = await registry.read();
     if (!accounts.some(({ uuid }) => uuid === live.uuid)) return { kind: 'unregistered', reason: NOT_LISTED };

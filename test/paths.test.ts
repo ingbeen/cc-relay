@@ -32,6 +32,12 @@ test('설정 폴더를 정하면 파일 · 잠금 · 키체인 이름이 그 폴
   assert.equal(places.credentialService, serviceForConfigDir(configDir));
 });
 
+test('설정 폴더를 바꾸는 변수는 받은 글자 그대로 남기고, 비어 있으면 없는 것으로 본다', () => {
+  const home = temporaryDir();
+  const configDirOf = (value?: string): string | undefined => claudePlaces({ CLAUDE_CONFIG_DIR: value }, home).configDir;
+  assert.deepEqual([configDirOf('/live/'), configDirOf(''), configDirOf()], ['/live/', undefined, undefined]);
+});
+
 test('키체인 이름의 꼬리는 폴더 글자의 sha256 앞 8자다', () => {
   assert.equal(serviceForConfigDir('abc'), 'Claude Code-credentials-ba7816bf');
   assert.equal(serviceForConfigDir('/e\u0301'), serviceForConfigDir('/\u00e9'));

@@ -404,6 +404,91 @@ test('이어 간 «계속»이 모델별 한도에 걸리면 «계속»을 되�
   assert.deepEqual([tab.sent, bench.swaps.length], [1, 0]);
 });
 
+const modelLimited: Limits = { fiveHour: [30, undefined], sevenDay: [40, undefined] };
+
+test('두 계정이 모두 모델별 한도에 걸리면 한 번만 바꿔 보고 그만둔다 — 교체와 «계속»을 되풀이하지 않는다', async () => {
+  const bench = await Bench.open(['max', 'pro']);
+  bench.server.limits.set('max', modelLimited).set('pro', modelLimited);
+  await bench.tick();
+  const tab = bench.tab('one');
+  tab.hitLimit(modelLimited);
+  await bench.pass(2 * MINUTE);
+  assert.deepEqual([tab.sent, bench.liveOwner], [1, 'pro']);
+  tab.hitLimit(modelLimited);
+  await bench.pass(2 * HOUR);
+  assert.deepEqual([tab.sent, tab.isWaiting, bench.swaps.length, bench.liveOwner], [1, false, 1, 'pro']);
+  assert.notEqual(bench.state().shortage, undefined);
+  await bench.changeLeader();
+  tab.hitLimit(modelLimited);
+  await bench.pass(HOUR);
+  assert.deepEqual([tab.sent, bench.swaps.length], [1, 1]);
+  await bench.pass(DAY, 5 * MINUTE);
+  assert.deepEqual([tab.sent, bench.swaps.length, bench.liveOwner], [1, 2, 'max']);
+});
+
+test('모델별 한도에 걸린 계정이 둘이고 셋째가 멀쩡하면 셋째까지 가서 이어진다', async () => {
+  const bench = await Bench.open(['max', 'pro', 'low']);
+  for (const owner of ['max', 'pro', 'low']) bench.server.limits.set(owner, modelLimited);
+  await bench.tick();
+  const tab = bench.tab('one');
+  for (let round = 0; round < 10; round += 1) {
+    if (!tab.isWaiting && bench.liveOwner !== 'low') tab.hitLimit(modelLimited);
+    await bench.pass(5 * MINUTE);
+  }
+  assert.deepEqual([tab.sent, bench.swaps.length, bench.liveOwner], [2, 2, 'low']);
+});
+
+test('5시간 한도로 떠난 계정은 풀린 뒤 모델별 한도에 걸렸을 때 후보다', async () => {
+  const bench = await Bench.open(['max', 'pro']);
+  bench.server.limits.set('max', fiveHourFull(bench, HOUR)).set('pro', modelLimited);
+  await bench.tick();
+  const tab = bench.tab('one');
+  tab.hitLimit(fiveHourFull(bench, HOUR));
+  await bench.pass(HOUR);
+  assert.deepEqual([tab.sent, bench.liveOwner], [1, 'pro']);
+  bench.server.limits.set('max', afterReset(bench));
+  await bench.pass(15 * MINUTE);
+  tab.hitLimit(modelLimited);
+  await bench.pass(5 * MINUTE);
+  assert.deepEqual([tab.sent, bench.liveOwner, bench.swaps.length], [2, 'max', 2]);
+});
+
+test('모델별 한도로 떠난 계정도 임계 때문에 바꿀 때는 후보다', async () => {
+  const bench = await Bench.open(['max', 'pro']);
+  bench.server.limits.set('max', modelLimited).set('pro', modelLimited);
+  await bench.tick();
+  bench.tab('one').hitLimit(modelLimited);
+  await bench.pass(2 * MINUTE);
+  assert.equal(bench.liveOwner, 'pro');
+  bench.tab('two').measure({ fiveHour: [96, bench.now + HOUR] });
+  await bench.pass(2 * MINUTE);
+  assert.deepEqual([bench.liveOwner, bench.swaps.length], ['max', 2]);
+});
+
+test('탭이 이미 지난 리셋을 들고 왔고 지금 계정도 조회되지 않으면, 풀린 것으로 보지 않고 기다린다 — «계속»을 되풀이하지 않는다', async () => {
+  for (const block of ['조회 거절', '토큰 만료']) {
+    const bench = await Bench.open(['max', 'pro']);
+    bench.server.limits.set('pro', { sevenDay: [100, bench.now + 2 * DAY] });
+    if (block === '조회 거절') bench.server.limits.set('max', 429);
+    else bench.server.expired.add('FAKE-ACCESS-max');
+    await bench.tick();
+    const tab = bench.tab('one');
+    const old: Limits = { fiveHour: [100, bench.now - HOUR], sevenDay: [40, bench.now - MINUTE] };
+    for (let round = 0; round < 30; round += 1) {
+      if (!tab.isWaiting) tab.hitLimit(old);
+      await bench.pass(MINUTE);
+    }
+    assert.deepEqual([tab.sent, tab.isWaiting, bench.swaps.length], [0, true, 0], block);
+    bench.server.expired.clear();
+    bench.server.limits.set('max', fiveHourFull(bench, HOUR));
+    await bench.pass(HOUR - MINUTE);
+    assert.equal(tab.sent, 0, block);
+    bench.server.limits.set('max', afterReset(bench));
+    await bench.pass(3 * MINUTE);
+    assert.equal(tab.sent, 1, block);
+  }
+});
+
 test('대표 창이 바뀌어도 이미 정한 막은 창을 이어받는다', async () => {
   const { bench, tab } = await stoppedTab({ max: b => fiveHourFull(b, HOUR), pro: b => fiveHourFull(b, 4 * HOUR) });
   await bench.pass(30 * MINUTE);
@@ -559,6 +644,21 @@ test('V11 창 둘 · 탭 넷이 함께 요청해도 교체는 한 번이고, 교
   bench.tab('g').measure({ fiveHour: [99, bench.now + HOUR] });
   await bench.tick();
   assert.deepEqual([bench.swaps.length, bench.liveOwner], [2, 'low']);
+});
+
+test('«점검 전»인 동안에는 한도로 멈춘 탭을 그만두지 않고, 점검되면 교체해 이어 간다', async () => {
+  const bench = await Bench.open(['max', 'pro']);
+  const weekFull: Limits = { sevenDay: [100, bench.now + 2 * DAY] };
+  bench.server.limits.set('max', weekFull).set('pro', free);
+  await bench.tick();
+  bench.write('sessions/new.json', { at: bench.now + 5 * MINUTE, version: '1.0.0', rateLimits: [] });
+  const tab = bench.tab('one');
+  tab.hitLimit(weekFull);
+  await bench.pass(5 * MINUTE);
+  assert.deepEqual([bench.state().check.kind, tab.isWaiting, bench.swaps.length], ['unavailable', true, 0]);
+  await bench.dir.removeFile('sessions/new.json');
+  await bench.pass(3 * MINUTE);
+  assert.deepEqual([tab.sent, bench.liveOwner], [1, 'pro']);
 });
 
 test('쓰는 중이라 깨진 요청 파일은 버리지 않고 다음에 다시 읽는다', async () => {

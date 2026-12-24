@@ -223,6 +223,70 @@ test('V24 키체인과 설정 파일의 계정이 서로 다르면 아무것도 
   assert.match(bench.state().stop?.reason ?? '', /\/login/);
 });
 
+test('V24 키체인에 든 것이 마침 바꿀 계정이어도(교체 도중 꺼짐) 섞인 것으로 보고 곧바로 멈춘다', async () => {
+  const bench = await setUp();
+  bench.setLiveLogin('pro');
+  const before = [...bench.security.items];
+  await request(bench);
+  await bench.pass(3 * MINUTE);
+  assert.deepEqual([bench.state().stop?.kind, bench.swaps.length, [...bench.security.items]], ['mixed', 0, before]);
+});
+
+test('섞인 로그인의 토큰을 쉬는 계정의 것으로 보고 갱신하지 않는다', async () => {
+  const bench = await setUp();
+  bench.setLiveLogin('pro');
+  bench.server.expired.add('FAKE-ACCESS-pro');
+  await bench.pass(30 * MINUTE);
+  assert.equal(bench.server.count('refresh'), 0);
+});
+
+test('로그인이 섞인 채 Claude Code 가 먼저 갱신했어도, 이미 쓴 토큰을 쉬는 계정의 것으로 보고 보내지 않는다', async () => {
+  const bench = await setUp();
+  const renewed = { ...fakeLogin('pro'), accessToken: 'FAKE-ACCESS-newer', refreshToken: 'FAKE-REFRESH-newer', accountUuid: 'uuid-pro' };
+  bench.security.items.set(bench.liveKey, JSON.stringify({ claudeAiOauth: renewed }));
+  bench.server.expired.add('FAKE-ACCESS-pro');
+  await bench.pass(30 * MINUTE);
+  assert.equal(bench.server.count('refresh'), 0);
+  assert.match(bench.state().readings['uuid-pro']?.failure?.reason ?? '', /섞였을 수 있어/);
+});
+
+test('지금 쓰는 계정으로 바꾸라는 요청은 거절하고, 오래된 보관본으로 지금 로그인을 덮지 않는다', async () => {
+  const bench = await setUp();
+  bench.keep('max');
+  bench.setLiveLogin('max', 'FAKE-ACCESS-max-renewed');
+  const before = snapshot(bench);
+  bench.write('requests/menu.json', { reason: 'swap', to: 'uuid-max', askedAt: bench.now });
+  await bench.tick();
+  assert.deepEqual([snapshot(bench), bench.swaps.length, bench.state().failures], [before, 0, 0]);
+  assert.match(JSON.stringify(bench.state().menuAnswers['menu']), /이미 그 계정입니다/);
+});
+
+test('내보낼 계정의 최신 로그인을 보관하지 못하면 바꾸지 않고, 실패로 센다', async () => {
+  let isRefusing = false;
+  const run = (security: FakeSecurity): SecurityRunner => async (args, input = '') =>
+    isRefusing && input.includes('-a "uuid-max" -s "cc-relay"') ? { code: 51, stdout: '' } : security.run(args, input);
+  const bench = await setUp({ run });
+  isRefusing = true;
+  const before = snapshot(bench);
+  await request(bench);
+  assert.deepEqual([snapshot(bench), bench.swaps.length, bench.state().failures, lockNames(bench)], [before, 0, 1, []]);
+});
+
+test('고른 뒤 잠금을 잡기 전에 보류하거나 재로그인이 필요해진 계정으로는 바꾸지 않는다', async () => {
+  for (const change of [{ isPaused: true }, { needsLogin: true }]) {
+    const bench = await setUp();
+    const { fetch } = bench.server.api;
+    Object.assign(bench.server.api, {
+      fetch: async (...args: Parameters<typeof fetch>) => {
+        if (String(args[0]).endsWith('/profile')) await bench.engine.registry.change('uuid-pro', change);
+        return fetch(...args);
+      },
+    });
+    await request(bench);
+    assert.deepEqual([bench.liveOwner, bench.swaps.length, bench.server.count('profile')], ['max', 0, 1]);
+  }
+});
+
 test('Claude Code 의 잠금이 잡혀 있으면 기다리다 포기하고, 실패로 센다', async () => {
   const bench = await setUp();
   const before = snapshot(bench);

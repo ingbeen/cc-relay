@@ -4,6 +4,7 @@ import {
   type EngineView,
   handoffAsk,
   isDocPath,
+  isManagedLogin,
   isOverThreshold,
   nextMove,
   nextPrompt,
@@ -24,9 +25,12 @@ const TOOL_GUIDE = [
   '물을 것이 있으면 부르지 말고 묻는다. 맥락이 인계 기준 아래면 거절된다.',
 ].join(' ');
 const KEPT = { plugin: 'cc-relay', key: 'kept' } as const;
-const FRESH: Kept = { isHandoffAsked: false, isRelayed: false };
+const ASKED = { plugin: 'cc-relay', key: 'isHandoffAsked' } as const;
+const FRESH: Kept = { isRelayed: false };
 const PEOPLE = new Set(['composer', 'bridge', 'sdk', 'unclassified']);
 const CONTINUE = '계속';
+const RELAYED_FULL =
+  '인계 기준이 새 세션의 시작 맥락보다 낮습니다 — 이 대화는 자동으로 넘기지 않습니다. 메뉴의 «맥락 인계 기준»을 올리세요';
 const CHECK_MS = 5_000;
 const MOST_UNSEEN_CHECKS = 120;
 const AFTER_HOOKS_MS = 50;
@@ -37,6 +41,8 @@ interface Step {
 
 let root: string | undefined;
 let version = '';
+let hasOwnToken = false;
+let configDir: string | undefined;
 let view: EngineView | undefined;
 let viewAt: number | undefined;
 let seenSwapAt: number | undefined;
@@ -55,6 +61,10 @@ const unanswered = new Set<Step>();
 async function keep($: EngineInterface, change: Partial<Kept>): Promise<void> {
   kept = { ...kept, ...change };
   await $.state.set(KEPT, kept);
+}
+
+async function noteAsked($: EngineInterface, isAsked: boolean): Promise<void> {
+  await $.state.set(ASKED, isAsked, { lasts: 'transcript' });
 }
 
 function inTurn($: EngineInterface, work: () => Promise<void>): Promise<void> {
@@ -97,6 +107,10 @@ async function look($: EngineInterface): Promise<EngineView | undefined> {
   return view;
 }
 
+function hasOtherLogin(engine: EngineView): boolean {
+  return hasOwnToken || !isManagedLogin(engine, configDir);
+}
+
 function reportedStepAt(): number | undefined {
   const starts = [...unanswered].map(({ startedAt }) => startedAt);
   if (answeredStepAt !== undefined) starts.push(answeredStepAt);
@@ -104,20 +118,21 @@ function reportedStepAt(): number | undefined {
 }
 
 async function waitForLimit($: EngineInterface): Promise<void> {
-  if ((await look($)) === undefined) return;
+  const engine = await look($);
+  if (engine === undefined || hasOtherLogin(engine)) return;
   const sessionId = await $.session.id();
   const stepStartedAt = mainStepAt ?? (await $.clock.now());
   const { rateLimits } = await $.session.usage();
   const waiting = { stepStartedAt, rateLimits };
   unseenChecks = 0;
-  const keeping = keep($, { waiting });
+  const keeping = keep($, { waiting, hasLeftRequest: false });
   await writeJson($, requestFile(sessionId), { reason: 'limit', ...waiting });
   await keeping;
 }
 
 async function stopWaiting($: EngineInterface, sessionId: string): Promise<void> {
-  if (kept.waiting === undefined) return;
-  const keeping = keep($, { waiting: undefined });
+  if (kept.waiting === undefined && kept.hasLeftRequest !== true) return;
+  const keeping = keep($, { waiting: undefined, hasLeftRequest: false });
   await removeRequest($, sessionId);
   await keeping;
 }
@@ -133,7 +148,7 @@ async function followAnswer($: EngineInterface): Promise<void> {
   if (unseenChecks >= MOST_UNSEEN_CHECKS) return stopWaiting($, sessionId);
   if (move === 'unseen') await writeJson($, requestFile(sessionId), { reason: 'limit', ...waiting });
   if (move !== 'send' && move !== 'stop') return;
-  await keep($, { waiting: undefined });
+  await keep($, { waiting: undefined, hasLeftRequest: move === 'stop' });
   if (move === 'stop' || (await submit($, { text: CONTINUE }))) return;
   $.ui.log(`자동으로 보내지 못했습니다 — 직접 보내세요: ${CONTINUE}`);
 }
@@ -143,7 +158,7 @@ function submit($: EngineInterface, prompt: { text: string; asUser?: true }): Pr
 }
 
 function noteSwap($: EngineInterface): void {
-  if (view === undefined) return;
+  if (view === undefined || hasOtherLogin(view)) return;
   const { lastSwap } = view;
   const isKnown = seenSwapAt === undefined || lastSwap === undefined || lastSwap.at === seenSwapAt;
   seenSwapAt = lastSwap?.at ?? 0;
@@ -167,17 +182,20 @@ async function judgeRelayedStart($: EngineInterface): Promise<void> {
   const handoffPercent = (await look($))?.handoffPercent;
   const percent = await contextPercent($);
   const isFull = handoffPercent !== undefined && percent !== undefined && percent >= handoffPercent;
-  await keep($, { isRelayed: false, isHandoffAsked: isFull });
-  if (isFull) $.ui.log('인계 기준이 새 세션의 시작 맥락보다 낮습니다');
+  await keep($, { isRelayed: false });
+  if (!isFull) return;
+  await noteAsked($, true);
+  $.ui.log(RELAYED_FULL);
 }
 
 async function askHandoff($: EngineInterface): Promise<void> {
   const handoffPercent = (await look($))?.handoffPercent;
   const percent = await contextPercent($);
   if (handoffPercent === undefined || percent === undefined || percent < handoffPercent) return;
-  if (kept.isHandoffAsked || turnId !== undefined) return;
-  await keep($, { isHandoffAsked: true });
-  if (!(await submit($, { text: handoffAsk(percent) }))) await keep($, { isHandoffAsked: false });
+  const { value: isAsked } = await $.state.get(ASKED);
+  if (isAsked === true || turnId !== undefined) return;
+  await noteAsked($, true);
+  if (!(await submit($, { text: handoffAsk(percent) }))) await noteAsked($, false);
 }
 
 async function relay($: EngineInterface, doc: string): Promise<void> {
@@ -208,6 +226,9 @@ async function start($: EngineInterface): Promise<void> {
   if (home === undefined) return;
   root = `${home}/${STATE_FOLDER}`;
   version = (await $.session.version()).version;
+  const tokens = await Promise.all([$.env.get('CLAUDE_CODE_OAUTH_TOKEN'), $.env.get('CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR')]);
+  hasOwnToken = tokens.some(Boolean);
+  configDir = (await $.env.get('CLAUDE_CONFIG_DIR')) || undefined;
   kept = (await $.state.get(KEPT)).value ?? FRESH;
   await $.tool.register({
     name: 'handoff',
@@ -221,7 +242,8 @@ async function start($: EngineInterface): Promise<void> {
     isDeferred: false,
   });
   $.clock.every(CHECK_MS, () => void check($));
-  if ((await look($)) === undefined) return;
+  const engine = await look($);
+  if (engine === undefined || hasOtherLogin(engine)) return;
   noteSwap($);
   const report = { at: await $.clock.now(), version, rateLimits: [] };
   await writeJson($, reportFile(await $.session.id()), report);
@@ -235,7 +257,7 @@ export const register: Register = on => {
 
   on('session.end', async ($, e, next) => {
     await stopWaiting($, e.sessionId);
-    await keep($, { ...FRESH, waiting: undefined });
+    await keep($, { ...FRESH, waiting: undefined, hasLeftRequest: false });
     return next(e);
   });
 
@@ -243,12 +265,13 @@ export const register: Register = on => {
     const stepStartedAt = reportedStepAt();
     const { rateLimits } = e;
     const engine = await look($);
-    if (engine === undefined) return next(e);
+    if (engine === undefined || hasOtherLogin(engine)) return next(e);
     const sessionId = await $.session.id();
     const at = await $.clock.now();
     void writeJson($, reportFile(sessionId), { at, version, contextPercent: e.context.percent, stepStartedAt, rateLimits });
     if (kept.waiting === undefined && stepStartedAt !== undefined && isOverThreshold(rateLimits, engine)) {
       hasRequestedSwap = true;
+      if (kept.hasLeftRequest === true) void keep($, { hasLeftRequest: false });
       void writeJson($, requestFile(sessionId), { reason: 'threshold', stepStartedAt, rateLimits });
     }
     await writing;

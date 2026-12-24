@@ -5,12 +5,12 @@ export interface Waiting {
 
 export interface Kept {
   readonly waiting?: Waiting;
-  readonly isHandoffAsked: boolean;
   readonly isRelayed: boolean;
+  readonly hasLeftRequest?: boolean;
 }
 
 declare module 'claude-code' {
   interface PluginState {
-    'cc-relay': { kept: Kept };
+    'cc-relay': { kept: Kept; isHandoffAsked: boolean };
   }
 }

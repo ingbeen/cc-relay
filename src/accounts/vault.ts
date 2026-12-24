@@ -27,6 +27,7 @@ export interface VaultParts {
   readonly state: StateDir;
   readonly refresh: (login: ClaudeLogin) => Promise<RefreshResult>;
   readonly liveAccount: () => Promise<string>;
+  readonly isLiveLogin: (words: readonly string[]) => Promise<boolean>;
   readonly timing?: LockTiming;
   readonly keepRetryMs?: readonly number[];
 }
@@ -79,6 +80,9 @@ export class Vault {
     const kept = await this.read(uuid);
     if (kept === undefined) return { kind: 'needsLogin', reason: '보관한 로그인이 없습니다' };
     if (kept.login.accessToken !== rejectedAccessToken) return { kind: 'renewed', credential: kept };
+    if (await this.parts.isLiveLogin([kept.login.refreshToken, uuid])) {
+      return { kind: 'failed', reason: '로그인이 섞였을 수 있어 갱신하지 않습니다 — /login 으로 다시 로그인하세요' };
+    }
 
     const answer = await this.parts.refresh(kept.login);
     if (answer.kind === 'failed') return answer;

@@ -11,6 +11,8 @@ import { percentText } from './statusBar';
 
 const MINUTE_MS = 60_000;
 const TITLE = 'cc-relay 계정';
+const LOST_AT_SWAP =
+  '지금 쓰는 계정입니다 — 이 새 로그인은 다음 교체 때 지금 로그인으로 덮입니다. 지금 로그인을 새로 하려면 Claude Code 에서 /login 하세요';
 const WINDOW_LABELS: Readonly<Record<WindowName, string>> = { fiveHour: '5시간', sevenDay: '주간' };
 const PLAN_LABELS: Readonly<Record<string, string>> = { max: 'Max', pro: 'Pro', unknown: '요금제 모름' };
 
@@ -48,11 +50,12 @@ export interface MenuParts {
   readonly now?: () => number;
 }
 
-export function statusOf({ uuid, isPaused, needsLogin, thresholds }: Account, { state, book }: Snapshot, now: number): Status {
+function statusOf(account: Account, { state, book }: Snapshot, now: number): Status {
+  const { uuid, isPaused, needsLogin } = account;
   if (uuid === state.current?.uuid) return '사용 중';
   if (isPaused) return '보류';
   if (needsLogin) return '재로그인 필요';
-  const limits = { ...book.settings.thresholds, ...thresholds };
+  const limits = thresholdsOf(account, book.settings);
   const usage = state.readings[uuid]?.usage;
   const isOver = (name: WindowName): boolean => {
     const { percent = 0, resetsAt = Number.POSITIVE_INFINITY } = usage?.[name] ?? {};
@@ -61,7 +64,7 @@ export function statusOf({ uuid, isPaused, needsLogin, thresholds }: Account, { 
   return isOver('fiveHour') || isOver('sevenDay') ? '임계' : '대기';
 }
 
-export function inMenuOrder(snapshot: Snapshot, now: number): Account[] {
+function inMenuOrder(snapshot: Snapshot, now: number): Account[] {
   const ranks: readonly Status[] = ['사용 중', '대기', '임계', '재로그인 필요', '보류'];
   const { state, book } = snapshot;
   const accounts = inSwapOrder(book.accounts, uuid => usageIn(state.readings[uuid]));
@@ -91,7 +94,7 @@ function readingTexts(account: Account, { state, book }: Snapshot, now: number):
   return [resetText('fiveHour', usage.fiveHour, now), resetText('sevenDay', usage.sevenDay, now), ...age];
 }
 
-export function accountItem(account: Account, snapshot: Snapshot, now: number): MenuItem {
+function accountItem(account: Account, snapshot: Snapshot, now: number): MenuItem {
   const status = statusOf(account, snapshot, now);
   const usage = snapshot.state.readings[account.uuid]?.usage;
   const percents = `5시간 ${percentText(usage?.fiveHour, now)} · 주간 ${percentText(usage?.sevenDay, now)}`;
@@ -201,12 +204,15 @@ export class Menu {
     return this.choose(label.replace(/^\$\([^)]*\) /, ''), `${description} · ${detail}`, items, 'reopen');
   }
 
-  private actionsOf(account: Account, { state, book: { settings } }: Snapshot): Partial<Record<AccountAction, MenuItem>> {
+  private actionsOf(account: Account, snapshot: Snapshot): Partial<Record<AccountAction, MenuItem>> {
+    const { state, book: { settings } } = snapshot;
     const { uuid, isPaused, order, alias } = account;
     const isCurrent = uuid === state.current?.uuid;
     const isOwn = Object.values(account.thresholds).some(value => value !== undefined);
     const thresholds = `${thresholdsText(thresholdsOf(account, settings))}${isOwn ? '' : ' (기본값)'}`;
-    const swap = { label: '$(arrow-right) 지금 이 계정으로 교체', run: () => this.swapTo(uuid) };
+    const isOver = statusOf(account, snapshot, this.now) === '임계';
+    const description = isOver ? '임계를 넘은 계정입니다 — 쓸 수 있는 다른 계정이 있으면 곧 다시 바뀝니다' : undefined;
+    const swap = { label: '$(arrow-right) 지금 이 계정으로 교체', description, run: () => this.swapTo(uuid) };
     return {
       ...(isCurrent ? {} : { swap }),
       pause: isPaused
@@ -239,17 +245,20 @@ export class Menu {
 
   private async signIn(expected: string | undefined): Promise<NextStep> {
     const { engine, screen, signIn } = this.parts;
+    const before = (await engine.look()).book;
     const result = await signIn();
     if (result.kind === 'cancelled') return 'close';
     if (result.kind === 'failed') {
       screen.warn(plain(result.reason));
       return 'close';
     }
-    const { accounts } = (await engine.look()).book;
+    const { state: { current }, book: { accounts } } = await engine.look();
     const nameOf = (uuid: string): string => accounts.filter(account => account.uuid === uuid).map(displayName).join();
     if (expected !== undefined && expected !== result.uuid) {
       screen.warn(`${nameOf(expected)} 이(가) 아니라 ${nameOf(result.uuid)} 계정으로 로그인했습니다 — 그 계정으로 등록했습니다`);
     }
+    const wasListed = before.accounts.some(({ uuid }) => uuid === result.uuid);
+    if (wasListed && result.uuid === current?.uuid) screen.warn(LOST_AT_SWAP);
     await screen.busy('cc-relay 사용량 조회 중', () => engine.ask({ reason: 'refresh' }));
     return 'reopen';
   }

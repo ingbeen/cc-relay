@@ -30,6 +30,7 @@ class Session {
   isDiskFull = false;
   slowWord = '';
   private readonly times = new Map<string, number>();
+  private readonly held = new Map<string, { readonly value: unknown; readonly doesLast: boolean }>();
   private writes = 0;
   private turns = 0;
 
@@ -37,10 +38,16 @@ class Session {
     readonly $: Engine,
     on: On,
     kept?: Kept,
+    env: Readonly<Record<string, string>> = {},
   ) {
     this.clock = mock.clock(on, { now: T0 });
-    mock.env(on, { HOME });
-    if (kept !== undefined) on('state.get', () => ({ value: { value: kept, version: 1 } }));
+    mock.env(on, { HOME, ...env });
+    if (kept !== undefined) this.held.set('kept', { value: kept, doesLast: false });
+    on('state.get', (_, { key }) => ({ value: { value: this.held.get(key)?.value, version: 1 } as never }));
+    on('state.set', (_, { key, value, lasts }) => {
+      this.held.set(key, { value, doesLast: lasts === 'transcript' });
+      return { value: { isSet: true, version: 1 } };
+    });
     on('session.id', () => ({ value: this.id }));
     on('session.version', () => ({ value: { version: '9.9.9', base: '9.9.9', builtAt: '' } as never }));
     on('session.usage', () => ({ value: { startedAt: T0, context: this.context, rateLimits: this.rateLimits } }));
@@ -127,7 +134,19 @@ class Session {
   async end(reason: 'clear' | 'other'): Promise<void> {
     const sessionId = this.id;
     await this.$.session.end({ reason, sessionId, resume: { id: sessionId } as never });
-    if (reason === 'clear') this.id = `${sessionId}-next`;
+    if (reason !== 'clear') return;
+    this.id = `${sessionId}-next`;
+    this.forget(({ doesLast }) => doesLast);
+  }
+
+  async reopen(): Promise<void> {
+    await this.end('other');
+    this.forget(({ doesLast }) => !doesLast);
+    await this.open();
+  }
+
+  private forget(isGone: (entry: { readonly doesLast: boolean }) => boolean): void {
+    for (const [key, entry] of this.held) if (isGone(entry)) this.held.delete(key);
   }
 
   async type(text: string, origin: PromptOrigin = PERSON, isMeta?: true): Promise<void> {
@@ -193,13 +212,13 @@ class Session {
   }
 }
 
-function tab(name: string, body: (session: Session) => Promise<void>, kept?: Kept): void {
+function tab(name: string, body: (session: Session) => Promise<void>, kept?: Kept, env?: Readonly<Record<string, string>>): void {
   test(name, async ($, on) => {
     on('turn.step', async function* (_, e) {
       yield { kind: 'text', index: 0, text: '답' };
       return { turnId: e.turnId, index: e.index, answer: '답', toolUses: [], stopReason: 'end_turn', usage: null };
     });
-    const session = new Session($, on, kept);
+    const session = new Session($, on, kept, env);
     session.engine();
     await body(session);
   });
@@ -241,6 +260,41 @@ describe('측정', () => {
     session.engine({ format: 2 });
     await session.measure(five(99));
     expect([...session.files.keys()]).toEqual([DOC, `${ROOT}/state.json`]);
+  });
+
+  for (const [name, value] of [['CLAUDE_CODE_OAUTH_TOKEN', 'FAKE'], ['CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR', '3']] as const) {
+    tab(`${name} 의 토큰으로 도는 세션은 이 맥의 로그인을 쓰지 않으므로 적지도 요청하지도 않는다`, async session => {
+      await session.open();
+      await session.hitLimit();
+      expect([session.report, session.request]).toEqual([undefined, undefined]);
+    }, undefined, { [name]: value });
+  }
+
+  tab('토큰 변수가 비어 있으면 이 맥의 로그인으로 도는 세션이다', async session => {
+    await session.open();
+    await session.hitLimit();
+    expect(session.request?.['reason']).toBe('limit');
+  }, undefined, { CLAUDE_CODE_OAUTH_TOKEN: '', CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: '', CLAUDE_CONFIG_DIR: '' });
+
+  tab('엔진과 다른 설정 폴더로 로그인한 세션은 적지도 요청하지도 않고, 같은 폴더면 요청한다', async session => {
+    await session.open();
+    await session.turn();
+    await session.measure(five(99));
+    await session.hitLimit();
+    expect([session.report, session.request]).toEqual([undefined, undefined]);
+    session.engine({ configDir: '/other' });
+    await session.hitLimit();
+    expect([session.report, session.request]).toEqual([undefined, undefined]);
+    session.engine({ configDir: '/live' });
+    await session.hitLimit();
+    expect(session.request?.['reason']).toBe('limit');
+  }, undefined, { CLAUDE_CONFIG_DIR: '/live' });
+
+  tab('엔진이 다른 설정 폴더를 다루면, 변수가 없는 세션도 적지 않는다', async session => {
+    session.engine({ configDir: '/other' });
+    await session.open();
+    await session.hitLimit();
+    expect([session.report, session.request]).toEqual([undefined, undefined]);
   });
 
   tab('쓰지 못하면 한 번만 알린다', async session => {
@@ -390,6 +444,27 @@ describe('한도 오류로 멈춘 탭', () => {
     expect(session.prompts).toEqual([]);
   });
 
+  tab('그만둔 요청은 교체 요청으로 남되, 사람이 그 탭에서 이어 가거나 세션이 끝나면 지운다', async session => {
+    await session.open();
+    for (const leave of [() => session.type('다시'), () => session.end('other')]) {
+      session.answer(await session.hitLimit(), { kind: 'giveUp', blocked: [] });
+      await session.clock.advance(CHECK);
+      expect(session.request?.['reason']).toBe('limit');
+      await leave();
+      expect(session.request).toBeUndefined();
+    }
+  });
+
+  tab('그만둔 뒤 새로 낸 임계 요청은 사람이 입력해도 둔다', async session => {
+    await session.open();
+    session.answer(await session.hitLimit(), { kind: 'giveUp', blocked: [] });
+    await session.clock.advance(CHECK);
+    await session.turn();
+    await session.measure(five(96));
+    await session.type('다시');
+    expect(session.request?.['reason']).toBe('threshold');
+  });
+
   tab('사람이 아닌 입력(작업 알림 · 엔진이 넣은 알림)은 기다림을 끄지 않는다', async session => {
     await session.open();
     const stepStartedAt = await session.hitLimit();
@@ -461,7 +536,7 @@ describe('한도 오류로 멈춘 탭', () => {
       await session.clock.advance(CHECK);
       expect(session.prompts).toEqual([{ text: '계속' }]);
     },
-    { waiting, isHandoffAsked: false, isRelayed: false },
+    { waiting, isRelayed: false },
   );
 });
 
@@ -510,6 +585,21 @@ describe('교체 기록 줄', () => {
     await session.clock.advance(CHECK);
     expect(session.lines).toEqual([LINE]);
   });
+});
+
+describe('다른 로그인으로 도는 세션의 교체 기록 줄', () => {
+  const swap = { from: { uuid: 'uuid-a', name: '개인' }, to: { uuid: 'uuid-b', name: '둘째' }, reason: 'threshold', percent: 96 };
+  for (const [name, value] of [['CLAUDE_CODE_OAUTH_TOKEN', 'FAKE'], ['CLAUDE_CONFIG_DIR', '/live']] as const) {
+    tab(`${name} 로 도는 세션에는 남기지 않는다`, async session => {
+      await session.open();
+      await session.startTurn();
+      session.engine({ lastSwap: { ...swap, at: T0 + 1 } });
+      await session.clock.advance(CHECK);
+      session.engine({ lastSwap: { ...swap, at: T0 + 2 } });
+      await session.clock.advance(CHECK);
+      expect(session.lines).toEqual([]);
+    }, undefined, { [name]: value });
+  }
 });
 
 describe('인계 요청', () => {
@@ -588,6 +678,20 @@ describe('인계 요청', () => {
     session.percent = 50;
     await session.turn();
     await session.end('clear');
+    await session.turn();
+    expect(session.prompts).toEqual([ASK, ASK]);
+  });
+
+  tab('창을 다시 불러오거나 대화를 다시 열어도 같은 대화에는 다시 보내지 않는다', async session => {
+    await session.open();
+    session.percent = 50;
+    await session.turn();
+    await session.reopen();
+    await session.turn();
+    expect(session.prompts).toEqual([ASK]);
+    await session.end('clear');
+    await session.turn();
+    await session.reopen();
     await session.turn();
     expect(session.prompts).toEqual([ASK, ASK]);
   });
@@ -714,7 +818,19 @@ describe('넘김', () => {
       await session.turn();
     }
     expect(session.prompts).toEqual([]);
-    expect(session.lines).toEqual(['인계 기준이 새 세션의 시작 맥락보다 낮습니다']);
+    expect(session.lines).toEqual([
+      '인계 기준이 새 세션의 시작 맥락보다 낮습니다 — 이 대화는 자동으로 넘기지 않습니다. 메뉴의 «맥락 인계 기준»을 올리세요',
+    ]);
+  });
+
+  tab('기준 이상으로 시작한 넘긴 세션은 다시 열어도 인계 요청을 받지 않는다', async session => {
+    await session.endTurn(await marked(session));
+    session.prompts.length = 0;
+    await session.turn();
+    await session.reopen();
+    await session.turn();
+    expect(session.prompts).toEqual([]);
+    expect(session.lines).toHaveLength(1);
   });
 
   tab('넘긴 세션이 기준 아래로 시작했으면 첫 턴 안에서 기준을 넘어도 인계 요청이 간다', async session => {
